@@ -57,7 +57,7 @@ local Spring = {}
 local InfNitro = {Enabled = false}
 local LazerGodmode = {Enabled = false}
 local InvTracker = {Inventories = {}, Connections = {}}
-local oldBulletUpdate
+local oldBulletFire
 local aimTimer, shootTimer, aimVec = os.clock(), os.clock()
 local getInCallback
 
@@ -355,7 +355,8 @@ run(function()
 
 	entitylib.getUpdateConnections = function(entity)
 		local hum = entity.Humanoid
-		entity.InVehicle = not entity.Character:GetAttribute('HasHandcuffs') and (entity.Character:GetAttribute('InVehicle') or entity.InVehicle)
+		local character = entity.Character
+		entity.InVehicle = not character:GetAttribute('HasHandcuffs') and (character:GetAttribute('InVehicle') or entity.InVehicle)
 		entity.Tazed = entity.Character:FindFirstChild('RagdollNeck') and true or false
 		entity.Illegal = isIllegal(entity, true)
 
@@ -715,7 +716,7 @@ run(function()
 		lplr.PlayerScripts.LocalScript,
 		replicatedStorage.Game.Paraglide
 	}, {
-		Action3 = 'Pickup',
+		AttemptBreakout = 'Breakout',
 		beginArrestHold = 'ArrestBegin',
 		finishArrestHold = 'ArrestEnd',
 		attemptPunch = 'Punch',
@@ -729,9 +730,9 @@ run(function()
 		Gun = 'PopTires',
 		GunShopUI = 'UnequipItem',
 		GunShopUI1 = 'EquipItem',
-		LocalScript4 = 'LookAngle',
 		LocalScript = 'SelfDamage',
 		LocalScript2 = '',
+		LocalScript4 = 'LookAngle',
 		onPressed = 'FlipVehicle',
 		OnJump = 'GetOut',
 		OnJump1 = 'GetOut',
@@ -778,6 +779,7 @@ run(function()
 
 	local arrests = sessioninfo:AddItem('Arrested')
 	local moneymade = sessioninfo:AddItem('Money Made', 0, toMoney, true)
+
 	sessioninfo:AddItem('Mansion Invites', 0, function()
 		return lplr:GetAttribute('MansionInvites') or 0
 	end, false)
@@ -1017,7 +1019,7 @@ run(function()
 				ProjectileRaycast.FilterDescendantsInstances = {gameCamera, entity.Character, workspace.Vehicles}
 				ProjectileRaycast.CollisionGroup = entity.RootPart.CollisionGroup
 	
-				local trajectory = oldBulletUpdate and aimSpot or prediction.SolveTrajectory(origin.Position, item.Config.BulletSpeed or 1000, math.abs(item.BulletEmitter.GravityVector.Y), targetPart.Position, entity.RootPart.AssemblyLinearVelocity, workspace.Gravity, entity.HipHeight, nil, ProjectileRaycast)
+				local trajectory = oldBulletFire and aimSpot or prediction.SolveTrajectory(origin.Position, item.Config.BulletSpeed or 1000, math.abs(item.BulletEmitter.GravityVector.Y), targetPart.Position, entity.RootPart.AssemblyLinearVelocity, workspace.Gravity, entity.HipHeight, nil, ProjectileRaycast)
 				if trajectory then
 					targetinfo.Targets[entity] = os.clock() + 1
 					item.TipDirection = CFrame.lookAt(origin.Position, trajectory).LookVector
@@ -1427,6 +1429,86 @@ run(function()
 			end
 		end,
 		Tooltip = 'Show the cooldown for arresting'
+	})
+end)
+
+run(function()
+	local AutoBreakout
+	local Range
+	
+	local function customAllPosition(entitysettings)
+		local returned = {}
+		if entitylib.isAlive then
+			local localPosition, sortingTable = entitysettings.Origin or entitylib.character.HumanoidRootPart.Position, {}
+			for _, entity in entitylib.List do
+				if not entitysettings.Players and entity.Player then continue end
+				if not entitysettings.NPCs and entity.NPC then continue end
+				if not (entity.Player and entity.Player.Team ~= teams.Police) then continue end
+				local mag = (entity[entitysettings.Part].Position - localPosition).Magnitude
+				if mag > entitysettings.Range then continue end
+				if not entity.Character:GetAttribute('HasHandcuffs') then continue end
+				if entity.Health <= 0 then continue end
+	
+				table.insert(sortingTable, {
+					Entity = entity,
+					Magnitude = entity.Target and -1 or mag
+				})
+			end
+	
+			table.sort(sortingTable, entitysettings.Sort or function(a, b)
+				return a.Magnitude < b.Magnitude
+			end)
+	
+			for _, v in sortingTable do
+				if entitysettings.Wallcheck then
+					if entitylib.Wallcheck(localPosition, v.Entity[entitysettings.Part].Position, entitysettings.Wallbang, v.Entity[entitysettings.Part], v.Entity) then continue end
+				end
+				table.insert(returned, v.Entity)
+				if #returned >= (entitysettings.Limit or math.huge) then break end
+			end
+			table.clear(sortingTable)
+		end
+		table.clear(entitysettings)
+		return returned
+	end
+	
+	AutoBreakout = vape.Categories.Blatant:CreateModule({
+		Name = 'AutoBreakout',
+		Function = function(callback)
+			if callback then
+				repeat
+					local entities = {}
+					if entitylib.isAlive and lplr.Team ~= teams.Police then
+						local serverPos = entitylib.character.Humanoid:FindFirstChild('HumanoidUnloadServerPosition')
+	
+						entities = customAllPosition({
+							Players = true,
+							Part = 'RootPart',
+							Range = Range.Value,
+							Origin = serverPos and serverPos.Value or nil
+						})
+	
+						for _, entity in entities do
+							notif('AutoBreakout', 'Breakout '..entity.Player.Name, 5)
+							jb:FireServer('Breakout', entity.Player.Name)
+							break
+						end
+					end
+	
+					task.wait(#entities > 0 and 20 or 0.1)
+				until not AutoBreakout.Enabled
+			end
+		end,
+		Tooltip = 'Automatically breakout nearby arrested entities.'
+	})
+	Range = AutoBreakout:CreateSlider({
+		Name = 'Range',
+		Min = 1,
+		Max = 16,
+		Default = 16,
+		Suffix = function(val)
+			return val == 1 and 'stud' or 'studs'
+		end
 	})
 end)
 
@@ -1949,7 +2031,6 @@ run(function()
 						end
 	
 						cdholder.Visible = taser and (taser:GetAttribute('NextUse') or 0) > os.clock() or false
-	
 						if cdholder.Visible then
 							local diff = (taser:GetAttribute('NextUse') or 0) - os.clock()
 							cdframe.Size = UDim2.new(math.clamp(diff / 10, 0, 1), -2, 1, -2)
@@ -2380,7 +2461,13 @@ run(function()
 			local obj = jb.InventoryItemBinder:Get(self.inventoryItemValue)
 			if obj then
 				shootAndReload = self.IsShooting and self.Config.FireAuto
-				obj:AttemptDrop()
+				if (self.inventoryItemValue:GetAttribute('AmmoCurrentLocal') or 1) <= 0 then
+					task.defer(function()
+						obj:AttemptDrop()
+					end)
+				else
+					obj:AttemptDrop()
+				end
 			end
 	
 			return
@@ -2438,13 +2525,16 @@ run(function()
 		Function = function(callback)
 			if callback then
 				if Hitscan.Enabled then
-					oldBulletUpdate = hookfunction(jb.BulletEmitter.Update, function(...)
+					oldBulletFire = hookfunction(jb.BulletEmitter.Emit, function(...)
 						local self = ...
 						if self.Local then
+							local res = table.pack(oldBulletFire(...))
 							self.LastUpdate = tick() - self.LifeSpan
+							self:Update()
+							return unpack(res, 1, res.n)
 						end
 	
-						return oldBulletUpdate(...)
+						return oldBulletFire(...)
 					end)
 				end
 	
@@ -2475,9 +2565,9 @@ run(function()
 					task.spawn(ModifyGun, equipped)
 				end
 			else
-				if oldBulletUpdate then
-					restorefunction(jb.BulletEmitter.Update)
-					oldBulletUpdate = nil
+				if oldBulletFire then
+					restorefunction(jb.BulletEmitter.Emit)
+					oldBulletFire = nil
 				end
 	
 				if oldequip then
@@ -2688,6 +2778,74 @@ run(function()
 	AutoDisable = LongJump:CreateToggle({
 		Name = 'Auto Disable',
 		Default = true
+	})
+end)
+
+run(function()
+	local MagicBullet
+	
+	MagicBullet = vape.Categories.Blatant:CreateModule({
+		Name = 'MagicBullet',
+		Function = function(callback)
+			if callback then
+				local old, old2
+	
+				MagicBullet:Clean(runService.Heartbeat:Connect(function()
+					task.defer(function()
+						local equipped = jb.ItemSystemController:GetLocalEquipped()
+	
+						if equipped and equipped.IsShooting then
+							local entity = entitylib.EntityMouse({
+								Part = 'RootPart',
+								Range = math.huge,
+								Players = true
+							})
+	
+							if entity then
+								local root = entitylib.character.RootPart
+								old = root.CFrame
+								root.CFrame = CFrame.new(entity.RootPart.Position + Vector3.new(0, entity.VehicleState and 6 or -1, 0))
+								sethiddenproperty(root, 'PhysicsRepRootPart', entity.RootPart)
+								sethiddenproperty(root, 'PhysicsRepRootRef', InstanceHandle.new(entity.RootPart))
+							else
+								old = nil
+							end
+						end
+					end)
+				end))
+	
+				local bindKey1 = httpService:GenerateGUID(false)
+				local bindKey2 = httpService:GenerateGUID(false)
+	
+				runService:BindToRenderStep(bindKey1, 0, function()
+					if old then
+						local root = entitylib.character.RootPart
+						old2 = root.CFrame
+						root.CFrame = old
+					end
+				end)
+	
+				runService:BindToRenderStep(bindKey2, 800, function()
+					if old2 then
+						entitylib.character.RootPart.CFrame = old2
+						old2 = nil
+					end
+				end)
+	
+				MagicBullet:Clean(runService.PreRender:Connect(function()
+					if old then
+						entitylib.character.RootPart.CFrame = old
+						old = nil
+					end
+				end))
+	
+				MagicBullet:Clean(function()
+					runService:UnbindFromRenderStep(bindKey1)
+					runService:UnbindFromRenderStep(bindKey2)
+				end)
+			end
+		end,
+		Tooltip = 'Teleport and hit anyone no matter how far they are.\n(use SilentAim & GunModifications Instant Bullet)'
 	})
 end)
 

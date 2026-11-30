@@ -45,9 +45,10 @@ local function notif(...)
 end
 
 function ftap.isGrabbed(ent)
-	if not ent or not ent.Character then return false end
+	local character = ent and ent.Character
+	if not character then return false end
 
-	local ragdolled = ent.Character:FindFirstChild('Humanoid')
+	local ragdolled = character:FindFirstChild('Humanoid')
 	ragdolled = ragdolled and ragdolled:FindFirstChild('Ragdolled')
 
 	return ragdolled ~= nil and ragdolled.Value == true
@@ -121,31 +122,34 @@ function ftap.plot()
 end
 
 function ftap.spawnToy(toy, position)
-	if not ftap.remotes or not ftap.remotes.spawnToy then return false end
+	local remotes = ftap.remotes
+	if not remotes or not remotes.spawnToy then return false end
 	if not toy or toy == '' then return false end
 
 	local suc = pcall(function()
-		ftap.remotes.spawnToy:InvokeServer(toy, position or ftap.plot() or Vector3.zero, Vector3.zero)
+		remotes.spawnToy:InvokeServer(toy, position or ftap.plot() or Vector3.zero, Vector3.zero)
 	end)
 
 	return suc
 end
 
 function ftap.destroyToy(obj)
-	if not ftap.remotes or not ftap.remotes.destroyToy then return false end
+	local remotes = ftap.remotes
+	if not remotes or not remotes.destroyToy then return false end
 	if not obj then return false end
 
 	return pcall(function()
-		ftap.remotes.destroyToy:FireServer(obj)
+		remotes.destroyToy:FireServer(obj)
 	end)
 end
 
 function ftap.setOwner(part, camera)
-	if not ftap.remotes or not ftap.remotes.setNetworkOwner then return false end
+	local remotes = ftap.remotes
+	if not remotes or not remotes.setNetworkOwner then return false end
 	if not part then return false end
 
 	return pcall(function()
-		ftap.remotes.setNetworkOwner:FireServer(part, camera or gameCamera.CFrame)
+		remotes.setNetworkOwner:FireServer(part, camera or gameCamera.CFrame)
 	end)
 end
 
@@ -318,8 +322,9 @@ run(function()
 							Range = range.Value
 						})
 	
-						if target and target.RootPart then
-							grabPart(target.RootPart)
+						local root = target and target.RootPart
+						if root then
+							grabPart(root)
 						end
 					end
 	
@@ -345,20 +350,6 @@ end)
 
 run(function()
 	local PlayerFling
-	
-	local spinCFrame = CFrame.new(150, 307, 332)
-	
-	local function primaryOf(obj)
-		if not obj then return nil end
-	
-		if obj:IsA('BasePart') then return obj end
-		if obj.PrimaryPart then return obj.PrimaryPart end
-	
-		return obj:FindFirstChild('HumanoidRootPart')
-			or obj:FindFirstChild('Head')
-			or obj:FindFirstChild('Torso')
-			or obj:FindFirstChildWhichIsA('BasePart')
-	end
 	
 	local function flingTarget(ent)
 		local remotes = ftap.remotes

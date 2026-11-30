@@ -9,7 +9,10 @@ local isfile = isfile or function(file)
 end
 local function downloadFile(path, func)
 	if not isfile(path) then
-		local suc, res = pcall(function() return game:HttpGet('https://raw.githubusercontent.com/Night5449791/InhalerCompiled/'..(isfile('InhalerV4/profiles/commit.txt') and readfile('InhalerV4/profiles/commit.txt') or 'main')..'/'..select(1, path:gsub('InhalerV4/', '')), true) end)
+		local suc, res = pcall(function()
+			local commit = isfile('InhalerV4/profiles/commit.txt') and readfile('InhalerV4/profiles/commit.txt') or 'main'
+			return game:HttpGet('https://raw.githubusercontent.com/Night5449791/InhalerCompiled/'..commit..'/'..select(1, path:gsub('InhalerV4/', '')), true)
+		end)
 		if not suc or res == '404: Not Found' then error(res) end
 		if path:find('.lua') then res = '--This watermark is used to delete the file if its cached, remove it to make the file persist after inhaler updates.\n'..res end
 		writefile(path, res)
@@ -65,10 +68,11 @@ entitylib.targetCheck = function(entity)
 		return entity:TeamCheck()
 	end
 	if entity.NPC then return true end
-	if table.find(vape.Categories.Friends.ListEnabled, entity.Player.Name) then return false end
-	if not select(2, whitelist:get(entity.Player)) then return false end
+	local player = entity.Player
+	if table.find(vape.Categories.Friends.ListEnabled, player.Name) then return false end
+	if not select(2, whitelist:get(player)) then return false end
 
-	local team, targetTeam = lplr.Team, entity.Player.Team
+	local team, targetTeam = lplr.Team, player.Team
 	if not team or not targetTeam then return true end
 	return team ~= targetTeam
 end
@@ -76,10 +80,13 @@ end
 entitylib.getEntityColor = function(entity)
 	entity = entity.Player
 	if not (entity and vape.Settings.Modules.Options['Use team color'].Enabled) then return end
-	if table.find(vape.Categories.Friends.ListEnabled, entity.Name) then
-		return Color3.fromHSV(vape.Categories.Friends.Options['Friends color'].Hue, vape.Categories.Friends.Options['Friends color'].Sat, vape.Categories.Friends.Options['Friends color'].Value)
+	local friends = vape.Categories.Friends
+	if table.find(friends.ListEnabled, entity.Name) then
+		local color = friends.Options['Friends color']
+		return Color3.fromHSV(color.Hue, color.Sat, color.Value)
 	end
-	return tostring(entity.TeamColor) ~= 'White' and entity.TeamColor.Color or nil
+	local teamColor = entity.TeamColor
+	return tostring(teamColor) ~= 'White' and teamColor.Color or nil
 end
 
 sessioninfo:AddItem('Kills', 0)
@@ -105,6 +112,7 @@ run(function()
 	local Accuracy
 	local Range
 	local Recoil
+	
 	local modified = {}
 	
 	local function applyModule(scriptObj)
@@ -129,11 +137,13 @@ run(function()
 		stats.Range = Range.Value
 	
 		if type(stats.RecoilData) == 'table' then
-			original.RecoilData = table.clone(stats.RecoilData)
+			local data = stats.RecoilData
+			original.RecoilData = table.clone(data)
 			if Recoil.Enabled then
-				for key, value in stats.RecoilData do
+				local recoil = Recoil.Value
+				for key, value in data do
 					if type(value) == 'number' then
-						stats.RecoilData[key] = value * Recoil.Value
+						data[key] = value * recoil
 					end
 				end
 			end
@@ -150,10 +160,12 @@ run(function()
 					end
 				end
 	
-				if original.RecoilData and type(stats.RecoilData) == 'table' then
-					table.clear(stats.RecoilData)
-					for key, value in original.RecoilData do
-						stats.RecoilData[key] = value
+				local originalRecoil = original.RecoilData
+				local data = stats.RecoilData
+				if originalRecoil and type(data) == 'table' then
+					table.clear(data)
+					for key, value in originalRecoil do
+						data[key] = value
 					end
 				end
 			end

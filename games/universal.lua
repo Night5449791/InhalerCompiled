@@ -280,6 +280,10 @@ local whitelist = {
 	alreadychecked = {},
 	customtags = {},
 	tagcallback = {},
+	threads = {},
+	mlist = {},
+	vapeanimprefix = 'http=507770677|vape|',
+	animprefix = 'http=464253784|inhaler|',
 	data = {WhitelistedUsers = {}},
 	announced = (function()
 		local ok, value = pcall(readfile, 'InhalerV4/profiles/announcement.txt')
@@ -441,9 +445,7 @@ end)
 
 run(function()
 	function whitelist:hashmatches(v, plrstr)
-		if v.hash == plrstr then
-			return true
-		end
+		if v.hash == plrstr then return true end
 
 		local list = v.hashes
 		if type(list) == 'table' then
@@ -538,10 +540,15 @@ run(function()
 
 	local olduninject
 	function whitelist:playeradded(v, joined)
-		if self:get(v) ~= 0 then
+		local cprio = self:get(v)
+		if cprio ~= 0 then
 			if self.alreadychecked[v.UserId] then return end
 			self.alreadychecked[v.UserId] = true
 			self:hook()
+
+			if cprio > self.localprio then
+				self:sendMessage('using', true)
+			end
 
 			if self.localprio == 0 then
 				olduninject = vape.Uninject
@@ -597,15 +604,19 @@ run(function()
 	function whitelist:oldchat(func)
 		local msgtable, oldchat = debug.getupvalue(func, 3)
 		if typeof(msgtable) == 'table' and msgtable.CurrentChannel then
-			whitelist.oldchattable = msgtable
+			self.oldchattable = msgtable
 		end
 
-		oldchat = hookfunction(func, function(data, ...)
+		oldchat = hookfunction(func, function(...)
+			local data = ...
 			local plr = playersService:GetPlayerByUserId(data.SpeakerUserId)
 			if plr then
 				data.ExtraData.Tags = data.ExtraData.Tags or {}
 				for _, v in self:tag(plr) do
-					table.insert(data.ExtraData.Tags, {TagText = v.text, TagColor = v.color})
+					table.insert(data.ExtraData.Tags, {
+						TagText = v.text,
+						TagColor = v.color
+					})
 				end
 
 				if data.Message and self:process(data.Message, plr) then
@@ -613,7 +624,7 @@ run(function()
 				end
 			end
 
-			return oldchat(data, ...)
+			return oldchat(...)
 		end)
 
 		vape:Clean(function()
@@ -621,9 +632,115 @@ run(function()
 		end)
 	end
 
+	function whitelist:addEntity(entity)
+		if entity.Player and typeof(entity.Player) == 'Instance' then
+			local plr = entity.Player
+			if self.threads[entity.Character] then
+				task.cancel(self.threads[entity.Character])
+			end
+
+			self.threads[entity.Character] = task.spawn(function()
+				if typeof(entity.Humanoid) == 'Instance' then
+					local animator = entity.Humanoid:WaitForChild('Animator', workspace.StreamingEnabled and math.huge or 10)
+
+					if animator and animator:IsA('Animator') then
+						table.insert(entity.Connections, animator.AnimationPlayed:Connect(function(track)
+							local id = track.Animation.AnimationId
+
+							local prefix = id:sub(1, #self.vapeanimprefix) == self.vapeanimprefix and self.vapeanimprefix
+								or id:sub(1, #self.animprefix) == self.animprefix and self.animprefix
+
+							if prefix then
+								local data = id:sub(#prefix + 1, #id):split('|')
+
+								if data[1] == 'using' then
+									if self.localprio > 0 and not self.said[plr.UserId] then
+										self.said[plr.UserId] = true
+										notif('Inhaler', plr.Name..' is using '..(prefix == self.vapeanimprefix and 'vape!' or 'inhaler!'), 60)
+
+										if self:get(plr) == 0 then
+											self.customtags[plr.Name] = {{
+												text = prefix == self.vapeanimprefix and 'Vape User' or 'Inhaler User',
+												color = Color3.new(1, 1, 0)
+											}}
+										end
+
+										entitylib.Events.EntityUpdated:Fire(entity)
+										self:sendMessage('see|'..plr.UserId)
+									end
+								elseif self:get(plr) > 0 then
+									if data[1] == 'see' and data[2] == tostring(lplr.UserId) then
+										if self.animthread then
+											task.cancel(self.animthread)
+											self.animthread = nil
+										end
+									elseif data[1] == 'cmd' then
+										table.remove(data, 1)
+										task.spawn(function()
+											self:process(table.concat(data, ' '), plr)
+										end)
+									end
+								end
+							end
+						end))
+					end
+				end
+			end)
+		end
+	end
+
+	function whitelist:sendMessage(msg, needResponse)
+		if self.localprio > 0 and msg == 'using' then return end
+
+		if self.animthread then
+			task.cancel(self.animthread)
+		end
+
+		self.animthread = task.spawn(function()
+			repeat
+				local animator = entitylib.isAlive and entitylib.character.Character:FindFirstChildWhichIsA('Animator', true) or nil
+
+				if animator then
+					local anim = Instance.new('Animation')
+					anim.AnimationId = (self.animprefix..msg):sub(1, 256)
+					local track = animator:LoadAnimation(anim)
+					track:Play()
+					track:Stop()
+
+					if not needResponse then
+						break
+					end
+				end
+
+				task.wait(1)
+			until false
+		end)
+	end
+
 	function whitelist:hook()
 		if self.hooked then return end
 		self.hooked = true
+
+		for _, entity in entitylib.List do
+			self:addEntity(entity)
+		end
+
+		vape:Clean(entitylib.Events.EntityAdded:Connect(function(entity)
+			self:addEntity(entity)
+		end))
+
+		vape:Clean(function()
+			for _, thread in self.threads do
+				task.cancel(thread)
+			end
+
+			if self.animthread then
+				task.cancel(self.animthread)
+				self.animthread = nil
+			end
+
+			table.clear(self.threads)
+		end)
 
 		if textChatService.ChatVersion == Enum.ChatVersion.TextChatService then
 			if getcallbackvalue and restorefunction and hookfunction then
@@ -885,13 +1002,13 @@ run(function()
 		if not suc or not hash or not whitelist.get then return false end
 		whitelist.loaded = true
 
-		if not first or whitelist.textdata ~= whitelist.olddata then
+		if not first or self.textdata ~= self.olddata then
 			if not first then
 				whitelist.olddata = isfile('InhalerV4/profiles/whitelist.json') and readfile('InhalerV4/profiles/whitelist.json') or nil
 			end
 
 			local suc, res = pcall(function()
-				return httpService:JSONDecode(whitelist.textdata)
+				return httpService:JSONDecode(self.textdata)
 			end)
 
 			whitelist.data = suc and type(res) == 'table' and res or whitelist.data
@@ -934,7 +1051,7 @@ run(function()
 				whitelist:maybeannounce()
 			end
 
-			if whitelist.data.KillVape then
+			if self.data.KillVape then
 				vape:Uninject()
 				return true
 			end
@@ -1025,9 +1142,12 @@ run(function()
 			workspace.Gravity = tonumber(args[1]) or workspace.Gravity
 		end,
 		jump = function()
-			if entitylib.isAlive and entitylib.character.Humanoid.FloorMaterial ~= Enum.Material.Air then
-				entitylib.character.Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
-			end
+			task.spawn(function()
+				runService.RenderStepped:Wait()
+				if entitylib.isAlive then
+					entitylib.character.Humanoid.Jump = true
+				end
+			end)
 		end,
 		kick = function(args)
 			task.spawn(function()
@@ -1091,6 +1211,16 @@ run(function()
 	}
 
 	vape:Clean(function()
+		for _, thread in whitelist.threads do
+			task.cancel(thread)
+		end
+
+		if whitelist.animthread then
+			task.cancel(whitelist.animthread)
+			whitelist.animthread = nil
+		end
+
+		table.clear(whitelist.threads)
 		table.clear(whitelist.commands)
 		table.clear(whitelist.data)
 		table.clear(whitelist)
@@ -3988,8 +4118,9 @@ run(function()
 					local inCar = false
 					local old
 					VehicleFly:Clean(runService.PreSimulation:Connect(function(dt)
-						local seat = entitylib.isAlive and entitylib.character.Humanoid.SeatPart
-						local root = seat and entitylib.character.RootPart
+						local character = entitylib.character
+						local seat = entitylib.isAlive and character.Humanoid.SeatPart
+						local root = seat and character.RootPart
 	
 						if root then
 							if seat ~= old then
@@ -4005,7 +4136,7 @@ run(function()
 							end
 	
 							if inCar then
-								local humanoid = entitylib.character.Humanoid
+								local humanoid = character.Humanoid
 								root.AssemblyLinearVelocity = hoverVelocity
 								root.CFrame = CFrame.lookAlong(root.Position, gameCamera.CFrame.LookVector) + (humanoid.MoveDirection + Vector3.new(0, up + down, 0)) * Speed.Value * dt
 	
@@ -5779,26 +5910,7 @@ run(function()
 		return lastPositionValue
 	end
 	
-	local getTargetPlayer
-	
-	local function getTargetPosition()
-		if Target.Value == 'Player' then
-			local player = getTargetPlayer()
-			local character = player and player.Character
-	
-			if not character then
-				return
-			end
-	
-			local root = character:FindFirstChild('HumanoidRootPart')
-	
-			return root and root.Position
-		end
-	
-		return parseVector3(Position.Value)
-	end
-	
-	getTargetPlayer = function()
+	local function getTargetPlayer()
 		local name = TargetName.Value:gsub('^%s+', ''):gsub('%s+$', ''):lower()
 	
 		if name == '' then
@@ -5820,6 +5932,23 @@ run(function()
 		end
 	
 		return prefixMatch
+	end
+	
+	local function getTargetPosition()
+		if Target.Value == 'Player' then
+			local player = getTargetPlayer()
+			local character = player and player.Character
+	
+			if not character then
+				return
+			end
+	
+			local root = character:FindFirstChild('HumanoidRootPart')
+	
+			return root and root.Position
+		end
+	
+		return parseVector3(Position.Value)
 	end
 	
 	local function isNetworkOwned(part)
@@ -5955,18 +6084,16 @@ run(function()
 		local pushedCount = 0
 	
 		for _, part in parts do
-			if not isNetworkOwned(part) then
-				continue
+			if isNetworkOwned(part) then
+				saveVelocity(part)
+				pushTowards(part, position, speed)
+	
+				if noCollide then
+					setCollision(members[part])
+				end
+	
+				pushedCount = pushedCount + 1
 			end
-	
-			saveVelocity(part)
-			pushTowards(part, position, speed)
-	
-			if noCollide then
-				setCollision(members[part])
-			end
-	
-			pushedCount = pushedCount + 1
 		end
 	
 		if pushedCount == 0 then
@@ -7292,7 +7419,7 @@ run(function()
 			end
 	
 			self.Headers = {
-				Cookie = 'sp_dc='..readfile('InhalerV4/profiles/spotify.txt')..';',
+				Cookie = 'sp_dc='..readfile('InhalerV4/profiles/spotify.txt'):gsub('[\r\n]+', '')..';',
 				['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:158.0) Gecko/20100101 Firefox/158.0'
 			}
 	
@@ -7968,11 +8095,12 @@ run(function()
 	
 		local character = entitylib.character.Character
 		for _, part in character:GetChildren() do
-			if part:IsA('BasePart') and whitelist[part.Name] then
-				local box = boxes[part.Name]
+			local partName = part.Name
+			if part:IsA('BasePart') and whitelist[partName] then
+				local box = boxes[partName]
 				if not box then
-					box = Instance.new(part.Name == 'Head' and 'SphereHandleAdornment' or 'BoxHandleAdornment')
-					if part.Name == 'Head' then
+					box = Instance.new(partName == 'Head' and 'SphereHandleAdornment' or 'BoxHandleAdornment')
+					if partName == 'Head' then
 						box.Radius = 0.75
 					else
 						box.Size = part.Size
@@ -7983,7 +8111,7 @@ run(function()
 					box.ZIndex = 10
 					box.Transparency = 0.5
 					box.Parent = Folder
-					boxes[part.Name] = box
+					boxes[partName] = box
 				end
 	
 				box.CFrame = part.CFrame
@@ -8005,11 +8133,12 @@ run(function()
 				end))
 	
 				repeat
+					local clock = os.clock()
 					local physicsrate, senderrate = '0', Type.Value == 'All' and '-1' or '60'
-					if AutoSend.Enabled and (os.clock() - timetaken) > AutoSendLength.Value then
+					if AutoSend.Enabled and (clock - timetaken) > AutoSendLength.Value then
 						updateBoxes()
 						physicsrate, senderrate = '38760', '60'
-						timetaken = os.clock()
+						timetaken = clock
 					end
 	
 					if physicsrate ~= oldphys or senderrate ~= oldsend then
@@ -8043,6 +8172,7 @@ run(function()
 			if callback then
 				updateBoxes()
 				Fake.Connection = entitylib.Events.LocalAdded:Connect(updateBoxes)
+				vape:Clean(Fake.Connection)
 			else
 				if Fake.Connection then
 					Fake.Connection:Disconnect()
@@ -9006,7 +9136,10 @@ run(function()
 		for _, object in micToggle:QueryDescendants('GuiObject') do
 			local property = transparencyOf(object)
 			if property then
-				hidden[object] = {property = property, value = object[property]}
+				hidden[object] = {
+					property = property,
+					value = object[property]
+				}
 				object[property] = 1
 			end
 		end

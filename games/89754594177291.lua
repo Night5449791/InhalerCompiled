@@ -179,7 +179,8 @@ run(function()
 	
 						local root = entity and rootOf(entity)
 						if root then
-							root.CFrame = CFrame.new(root.Position + Vector3.new(0, Speed.Value, 0)) * root.CFrame.Rotation
+							local rootCFrame = root.CFrame
+							root.CFrame = CFrame.new(rootCFrame.Position + Vector3.new(0, Speed.Value, 0)) * rootCFrame.Rotation
 						end
 					end
 	
@@ -270,12 +271,12 @@ run(function()
 		return id and itemMap[id]
 	end
 	
-	local function affordable(item)
-		return israel.cash() >= (item.Price or 0)
+	local function affordable(item, cash)
+		return cash >= (item.Price or 0)
 	end
 	
-	local function colorFor(item)
-		if affordable(item) then
+	local function colorFor(item, cash)
+		if affordable(item, cash) then
 			return cachedColor(AffordableColor, affordableCache)
 		end
 	
@@ -302,7 +303,9 @@ run(function()
 	
 		local item = itemFor(button)
 		if not item then return end
-		if OnlyAffordable.Enabled and not affordable(item) then return end
+	
+		local cash = israel.cash()
+		if OnlyAffordable.Enabled and not affordable(item, cash) then return end
 	
 		local target = button:FindFirstChildWhichIsA('BasePart', true)
 		if not target then return end
@@ -322,7 +325,7 @@ run(function()
 		text.FontFace = uipallet.Font
 		text.Size = billboard.Size
 		text.Text = label
-		text.TextColor3 = colorFor(item)
+		text.TextColor3 = colorFor(item, cash)
 		text.TextSize = 14 * Scale.Value
 		text.TextStrokeTransparency = 1
 		text.TextStrokeColor3 = Color3.new()
@@ -507,14 +510,16 @@ run(function()
 	
 		local owner = israel.plotOwner(plot)
 		local color = plotColor(plot, owner)
+		local text = data.text
+		local highlight = data.highlight
 	
-		if data.text then
-			data.text.Text = plotLabel(plot, owner)
-			data.text.TextColor3 = color
+		if text then
+			text.Text = plotLabel(plot, owner)
+			text.TextColor3 = color
 		end
 	
-		if data.highlight then
-			data.highlight.OutlineColor = color
+		if highlight then
+			highlight.OutlineColor = color
 		end
 	end
 	
@@ -787,14 +792,16 @@ run(function()
 		if not data then return end
 	
 		local color = zoneColor(zone)
+		local text = data.text
+		local highlight = data.highlight
 	
-		if data.text then
-			data.text.Text = zoneLabel(zone)
-			data.text.TextColor3 = color
+		if text then
+			text.Text = zoneLabel(zone)
+			text.TextColor3 = color
 		end
 	
-		if data.highlight then
-			data.highlight.OutlineColor = color
+		if highlight then
+			highlight.OutlineColor = color
 		end
 	end
 	
@@ -982,7 +989,8 @@ run(function()
 	local itemMapConfig
 	
 	local function touch(part)
-		local hrp = lplr.Character and lplr.Character:FindFirstChild('HumanoidRootPart')
+		local character = lplr.Character
+		local hrp = character and character:FindFirstChild('HumanoidRootPart')
 		if not hrp then return end
 		if typeof(fireTouchInterest) ~= 'function' then return end
 	
@@ -1042,17 +1050,18 @@ run(function()
 				local nextBuy = 0
 	
 				repeat
+					local now = os.clock()
 					local plot = israel.plot(lplr)
 					if plot then
 						if Collect.Enabled then
 							collectPad(plot)
 						end
 	
-						if Buy.Enabled and os.clock() >= nextBuy then
+						if Buy.Enabled and now >= nextBuy then
 							local pad = cheapestAffordable(plot)
 							if pad then
 								touch(pad)
-								nextBuy = os.clock() + (BuyDelay.Value / 60)
+								nextBuy = now + (BuyDelay.Value / 60)
 							end
 						end
 					end
@@ -1091,15 +1100,21 @@ run(function()
 	local holder
 	local label
 	
-	local cashUnits = {{1e12, 'T'}, {1e9, 'B'}, {1e6, 'M'}, {1e3, 'K'}}
+	local cashUnits = {
+		{1e12, 'T'},
+		{1e9, 'B'},
+		{1e6, 'M'},
+		{1e3, 'K'}
+	}
 	
 	local function formatCash(value)
 		local suffix = ''
 	
 		for _, unit in cashUnits do
-			if value >= unit[1] then
+			local threshold = unit[1]
+			if value >= threshold then
 				suffix = unit[2]
-				value = value / unit[1]
+				value = value / threshold
 				break
 			end
 		end
@@ -1150,11 +1165,14 @@ run(function()
 		if not label then return end
 	
 		local lines = buildLines()
-		label.Text = #lines > 0 and table.concat(lines, '\n') or 'No plots found'
-		label.FontFace = FontOption.Value
-		label.TextSize = TextSize.Value
+		local text = #lines > 0 and table.concat(lines, '\n') or 'No plots found'
+		local font = FontOption.Value
+		local textSize = TextSize.Value
+		label.Text = text
+		label.FontFace = font
+		label.TextSize = textSize
 	
-		local size = getfontbounds(label.Text, label.TextSize, label.FontFace, Vector2.new(100000, 100000))
+		local size = getfontbounds(text, textSize, font, Vector2.new(100000, 100000))
 		holder.Size = UDim2.fromOffset(size.X + 16, size.Y + 16)
 	end
 	

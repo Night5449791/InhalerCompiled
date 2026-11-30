@@ -247,14 +247,10 @@ run(function()
 			return
 		end
 
-		if select(1, whitelist:get(plr)) ~= 0 or table.find(vape.Categories.Friends.ListEnabled, plr.Name) ~= nil then
-			return
-		end
+		if select(1, whitelist:get(plr)) ~= 0 or table.find(vape.Categories.Friends.ListEnabled, plr.Name) ~= nil then return end
 
 		local cheaterDetector = vape.Modules and vape.Modules.CheaterDetector
-		if cheaterDetector and cheaterDetector.IsExcluded and cheaterDetector:IsExcluded(plr) then
-			return
-		end
+		if cheaterDetector and cheaterDetector.IsExcluded and cheaterDetector:IsExcluded(plr) then return end
 
 		if not self.Flags[plr.UserId] then
 			self.Flags[plr.UserId] = {}
@@ -317,7 +313,7 @@ run(function()
 		return true
 	end
 
-	entitylib.isVulnerable = function(entity, attackCheck, skipCheck)
+	entitylib.isVulnerable = function(entity, attackCheck, skipCheck, teamBlacklist)
 		if attackCheck and not skipCheck and lplr.Team == teams.Guards and entity.Player.Team == teams.Inmates and not entity.Character:GetAttribute('Hostile') then
 			return false
 		end
@@ -805,7 +801,7 @@ local messageQueue = {}
 local queueRunning = false
 
 local function sayMessage(message)
-	table.insert(messageQueue, { text = tostring(message) })
+	table.insert(messageQueue, {text = tostring(message)})
 
 	if queueRunning then return end
 	queueRunning = true
@@ -871,6 +867,7 @@ end
 run(function()
 	local SilentAim
 	local Target
+	local TeamBlacklist
 	local Mode
 	local Range
 	local HitChance
@@ -884,6 +881,8 @@ run(function()
 	local CircleTransparency
 	local CircleFilled
 	local CircleObject
+	local blacklist = {}
+	local toggles = {}
 	local rand = Random.new()
 	local old
 	local hooked
@@ -949,6 +948,7 @@ run(function()
 			AttackCheck = attackcheck,
 			Wallcheck = Target.Walls.Enabled and true or nil,
 			Wallbang = Wallbang.Enabled and entitylib.character.RootPart.Position or nil,
+			TeamBlacklist = TeamBlacklist.Enabled and blacklist,
 			Part = targetPart,
 			Origin = origin,
 			Players = Target.Players.Enabled,
@@ -988,12 +988,13 @@ run(function()
 		aimVec = aimPosition
 
 		if Wallbang.Enabled then
+			local cached = OriginScanner.Cache[targetPart]
 			local ray
-			if not OriginScanner.Cache[targetPart] then
+			if not cached then
 				ray = workspace:Raycast(aimPosition, (origin - aimPosition), OriginScanner.Ray)
 			end
 
-			if OriginScanner.Cache[targetPart] or ray or workspace:Raycast(origin, (aimPosition - origin), OriginScanner.Ray) then
+			if cached or ray or workspace:Raycast(origin, (aimPosition - origin), OriginScanner.Ray) then
 				local newOrigin, hit, fake = OriginScanner:Scan(
 					entitylib.character.RootPart.Position,
 					aimPosition,
@@ -1058,6 +1059,7 @@ run(function()
 								AttackCheck = not taser,
 								Wallcheck = Target.Walls.Enabled and true or nil,
 								Wallbang = Wallbang.Enabled and entitylib.character.RootPart.Position or nil,
+							TeamBlacklist = TeamBlacklist.Enabled and blacklist,
 								Part = 'Head',
 								Origin = headPosition,
 								Players = Target.Players.Enabled
@@ -1173,6 +1175,25 @@ run(function()
 		Name = 'Wallbang',
 		Tooltip = 'Allow you to shoot people through walls when specific conditions are met.\n(If the entity has a valid hitbox position exposed, if the shoot position can be moved past walls (eg hugging walls) or if the target is stuck inside geometry)'
 	})
+	TeamBlacklist = SilentAim:CreateToggle({
+		Name = 'Team Blacklist',
+		Function = function(callback)
+			for _, toggle in toggles do
+				toggle.Object.Visible = callback
+			end
+		end,
+		Tooltip = 'Ignore teams that are toggled'
+	})
+	for _, team in {'Criminals', 'Inmates', 'Guards'} do
+		toggles[team] = SilentAim:CreateToggle({
+			Name = 'Ignore '..team,
+			Function = function(callback)
+				blacklist[team] = callback
+			end,
+			Darker = true,
+			Visible = false
+		})
+	end
 	SilentAim:CreateToggle({
 		Name = 'Range Circle',
 		Function = function(callback)
@@ -2688,15 +2709,11 @@ run(function()
 	
 		local split = text:split(',')
 	
-		if #split ~= 3 then
-			return
-		end
+		if #split ~= 3 then return end
 	
 		local x, y, z = tonumber(split[1]), tonumber(split[2]), tonumber(split[3])
 	
-		if not x or not y or not z then
-			return
-		end
+		if not x or not y or not z then return end
 	
 		lastPositionValue = Vector3.new(x, y, z)
 	
@@ -2781,15 +2798,11 @@ run(function()
 	end
 	
 	local function driveCar(dt)
-		if not Movement.Enabled or not entitylib.isAlive then
-			return
-		end
+		if not Movement.Enabled or not entitylib.isAlive then return end
 	
 		local root = entitylib.character.RootPart
 	
-		if not root then
-			return
-		end
+		if not root then return end
 	
 		local rootPos = root.Position
 		local didMove
@@ -3318,7 +3331,9 @@ run(function()
 			if callback then
 				local rejoinCheck
 				AutoRejoin:Clean(guiService.ErrorMessageChanged:Connect(function(str)
-					if (str:lower():find('anomalous behavior detected') or not rejoinCheck or guiService:GetErrorCode() ~= Enum.ConnectionError.DisconnectLuaKick) and guiService:GetErrorCode() ~= Enum.ConnectionError.DisconnectConnectionLost and not str:lower():find('ban') then
+					local lowered = str:lower()
+					local errorCode = guiService:GetErrorCode()
+					if (lowered:find('anomalous behavior detected') or not rejoinCheck or errorCode ~= Enum.ConnectionError.DisconnectLuaKick) and errorCode ~= Enum.ConnectionError.DisconnectConnectionLost and not lowered:find('ban') then
 						rejoinCheck = true
 	
 						if playersService.NumPlayers > 1 then
@@ -4545,37 +4560,39 @@ run(function()
 					local movement = getPing() <= PingLimit.Value
 	
 					for _, entity in entitylib.List do
-						if entity.Health > 0 and entity.Player and not isIgnored(entity.Player) and not Cheats.Flagged[entity.Player.UserId] then
+						local player = entity.Player
+						if entity.Health > 0 and player and not isIgnored(player) and not Cheats.Flagged[player.UserId] then
 							local root = entity.RootPart
 							local humanoid = entity.Humanoid
 							local playerPos = root.Position
 	
 							local state = humanoid:GetState()
 							if not whiteliststates[state] then
-								Cheats:Flag(entity.Player, 'invalid state '..state.Name, 1)
+								Cheats:Flag(player, 'invalid state '..state.Name, 1)
 							end
 	
 							if not humanoid.SeatPart then
 								local last = positions[entity]
 	
 								if movement then
+									local clearPath = #workspace:GetPartBoundsInRadius(playerPos, 30, carOverlap) <= 0
 									if not checkPoint(entity.Head.Position, overlap) then
-										Cheats:Flag(entity.Player, 'phase/noclip', 20)
+										Cheats:Flag(player, 'phase/noclip', 20)
 									end
 	
 									local velo = root.AssemblyLinearVelocity
-									if (velo * flatMask).Magnitude > 26 and #workspace:GetPartBoundsInRadius(playerPos, 30, carOverlap) <= 0 then
-										Cheats:Flag(entity.Player, 'speed', 20)
+									if (velo * flatMask).Magnitude > 26 and clearPath then
+										Cheats:Flag(player, 'speed', 20)
 									end
 	
-									if last and Teleport.Enabled and ((playerPos - last[1]) * flatMask).Magnitude > 50 and #workspace:GetPartBoundsInRadius(playerPos, 30, carOverlap) <= 0 then
-										if entity.Player.Team ~= teams.Inmates or (clock - entity.SpawnTime) > 0.1 then
-											Cheats:Flag(entity.Player, 'teleport', 1)
+									if last and Teleport.Enabled and ((playerPos - last[1]) * flatMask).Magnitude > 50 and clearPath then
+										if player.Team ~= teams.Inmates or (clock - entity.SpawnTime) > 0.1 then
+											Cheats:Flag(player, 'teleport', 1)
 										end
 									end
 	
 									if velo.Y > 50 then
-										Cheats:Flag(entity.Player, 'highjump', 20)
+										Cheats:Flag(player, 'highjump', 20)
 									end
 								end
 	
@@ -5487,9 +5504,7 @@ run(function()
 			tempList[seat] = nil
 		end
 	
-		if not entitylib.isAlive then
-			return
-		end
+		if not entitylib.isAlive then return end
 	
 		if candidateTime ~= now then
 			candidateTime = now
@@ -5516,9 +5531,7 @@ run(function()
 		end
 	
 		local target = candidateList[1]
-		if not target then
-			return
-		end
+		if not target then return end
 	
 		table.remove(candidateList, 1)
 		lastFling[target.Player.Name] = now
@@ -5629,8 +5642,9 @@ run(function()
 							teamTimer = now
 	
 							for _, holder in getTeamButtons() do
-								if holder.Button.AutoButtonColor then
-									firesignal(holder.Button.MouseButton1Click)
+								local button = holder.Button
+								if button.AutoButtonColor then
+									firesignal(button.MouseButton1Click)
 									break
 								end
 							end
@@ -5639,9 +5653,7 @@ run(function()
 						return
 					end
 	
-					if not entitylib.isAlive then
-						return
-					end
+					if not entitylib.isAlive then return end
 	
 					if Mode.Value == 'Individual' and not next(List.List) then
 						notif('FlingExploit', 'No targets left, disabling.', 5)
@@ -5679,6 +5691,9 @@ run(function()
 					end
 	
 					local owned, flung, flungHumanoid
+					local sethidden = executorShim('sethiddenproperty')
+					local instanceHandle = executorShim('InstanceHandle')
+					local hasHandle = typeof(sethidden) == 'function' and typeof(instanceHandle) == 'table' and typeof(instanceHandle.new) == 'function'
 					setMaxSimRadius()
 	
 					for _, seat in seats do
@@ -5697,16 +5712,14 @@ run(function()
 						flung = true
 						flungHumanoid = target.Humanoid
 	
+						local rootPart = target.RootPart
 						seat.AssemblyLinearVelocity = normalVelocity
-						seat.CFrame = CFrame.new(target.RootPart.Position) * normalOffset
-						target.RootPart.AssemblyLinearVelocity = Vector3.zero
+						seat.CFrame = CFrame.new(rootPart.Position) * normalOffset
+						rootPart.AssemblyLinearVelocity = Vector3.zero
 	
-						local sethidden = executorShim('sethiddenproperty')
-						local instanceHandle = executorShim('InstanceHandle')
-	
-						if typeof(sethidden) == 'function' and typeof(instanceHandle) == 'table' and typeof(instanceHandle.new) == 'function' then
-							pcall(sethidden, seat, 'PhysicsRepRootPart', target.RootPart)
-							pcall(sethidden, seat, 'PhysicsRepRootRef', instanceHandle.new(target.RootPart))
+						if hasHandle then
+							pcall(sethidden, seat, 'PhysicsRepRootPart', rootPart)
+							pcall(sethidden, seat, 'PhysicsRepRootRef', instanceHandle.new(rootPart))
 						end
 	
 						local wheels = seat.Parent.Parent:FindFirstChild('Wheels')
@@ -6085,6 +6098,7 @@ run(function()
 						died = true
 					end
 				end)
+				AutoPickup:Clean(diedConnection)
 			end
 	
 			local function onRespawn(entity)
@@ -6378,9 +6392,7 @@ run(function()
 				return
 			end
 	
-			if callback(startVal) then
-				return
-			end
+			if callback(startVal) then return end
 	
 			startVal = startVal + increment * runService.RenderStepped:Wait() * 60
 		end
@@ -6740,6 +6752,8 @@ run(function()
 			setTransparency(old, 0)
 			old = nil
 		end)
+		Viewmodel:Clean(toolAddedConn)
+		Viewmodel:Clean(toolRemovedConn)
 	
 		ToolAdded(character:FindFirstChildWhichIsA('Tool'))
 	end

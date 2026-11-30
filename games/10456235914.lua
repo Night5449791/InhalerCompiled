@@ -126,13 +126,15 @@ function redwood.nearestPlayer(team, range)
 	if not root then return end
 
 	local closest, closestDistance = nil, range or math.huge
+	local rootPosition = root.Position
+	local isTeam = redwood.isTeam
 	for _, plr in playersService:GetPlayers() do
-		if plr ~= lplr and (not team or redwood.isTeam(plr, team)) then
+		if plr ~= lplr and (not team or isTeam(plr, team)) then
 			local char = plr.Character
 			local other = char and char:FindFirstChild('HumanoidRootPart')
 			local humanoid = char and char:FindFirstChildOfClass('Humanoid')
 			if other and humanoid and humanoid.Health > 0 then
-				local magnitude = (other.Position - root.Position).Magnitude
+				local magnitude = (other.Position - rootPosition).Magnitude
 				if magnitude < closestDistance then
 					closest, closestDistance = plr, magnitude
 				end
@@ -280,8 +282,9 @@ run(function()
 	
 	local function aimEntity()
 		local part = Part.Value
+		local fov = FOV.Value
 		local entity = entitylib.EntityMouse({
-			Range = FOV.Value,
+			Range = fov,
 			Part = part,
 			Players = true,
 			NPCs = true
@@ -289,7 +292,7 @@ run(function()
 	
 		if not entity and part ~= 'RootPart' then
 			entity = entitylib.EntityMouse({
-				Range = FOV.Value,
+				Range = fov,
 				Part = 'RootPart',
 				Players = true,
 				NPCs = true
@@ -308,7 +311,7 @@ run(function()
 				repeat
 					local tool = redwood.meleeTool()
 					if tool and not connections[tool] then
-						connections[tool] = tool.Activated:Connect(function()
+						local connection = tool.Activated:Connect(function()
 							if not SilentAim.Enabled then return end
 	
 							local entity = aimEntity()
@@ -319,6 +322,8 @@ run(function()
 								targetinfo.Targets[entity] = os.clock() + 1
 							end
 						end)
+						connections[tool] = connection
+						SilentAim:Clean(connection)
 					end
 	
 					task.wait(1)
@@ -362,8 +367,9 @@ run(function()
 					local humanoid = redwood.humanoid(character)
 					local alive = humanoid ~= nil and humanoid.Health > 0
 					local reset = false
+					local now = os.clock()
 	
-					if alive and os.clock() - lastReset > 1 then
+					if alive and now - lastReset > 1 then
 						reset = OnArrest.Enabled and redwood.hasState(character, 'ArrestCurrent')
 	
 						if not reset and Distance.Value > 0 then
@@ -374,7 +380,7 @@ run(function()
 	
 						if reset then
 							redwood.fire('Reset')
-							lastReset = os.clock()
+							lastReset = now
 						end
 					end
 	
@@ -415,12 +421,14 @@ run(function()
 	
 	local function closestTarget(root, range, teamCheck)
 		local best, bestDistance
+		local rootPosition = root.Position
+		local isTarget = redwood.isTarget
 		for _, plr in playersService:GetPlayers() do
-			if plr ~= lplr and (not teamCheck or redwood.isTarget(plr)) then
+			if plr ~= lplr and (not teamCheck or isTarget(plr)) then
 				local character = plr.Character
 				local other = character and character:FindFirstChild('HumanoidRootPart')
 				if other then
-					local distance = (other.Position - root.Position).Magnitude
+					local distance = (other.Position - rootPosition).Magnitude
 					if distance <= range and (not bestDistance or distance < bestDistance) then
 						best, bestDistance = plr, distance
 					end
@@ -441,12 +449,13 @@ run(function()
 					local tool = redwood.meleeTool()
 					local character = lplr.Character
 					local root = character and character:FindFirstChild('HumanoidRootPart')
+					local now = os.clock()
 	
-					if tool and root and os.clock() >= swingAt then
+					if tool and root and now >= swingAt then
 						local target = closestTarget(root, Range.Value, TeamCheck.Enabled)
 						if target then
 							redwood.attack(target, Part.Value)
-							swingAt = os.clock() + Delay.Value
+							swingAt = now + Delay.Value
 						end
 					end
 	
@@ -536,11 +545,13 @@ run(function()
 				local removed = workspace.ChildRemoved:Connect(function(child)
 					removeHighlight(child)
 				end)
+				CuffedESP:Clean(removed)
 	
 				repeat
+					local localCharacter = lplr.Character
 					for _, plr in playersService:GetPlayers() do
 						local character = plr.Character
-						if character and character ~= lplr.Character then
+						if character and character ~= localCharacter then
 							local humanoid = redwood.humanoid(character)
 							local alive = humanoid and humanoid.Health > 0
 							local cuffed = alive and redwood.hasState(character, 'Handcuffed_')
@@ -631,8 +642,9 @@ run(function()
 		Function = function(callback)
 			if callback then
 				repeat
-					if redwood.team(lplr) ~= Team.Value then
-						joinTeam(Team.Value)
+					local team = Team.Value
+					if redwood.team(lplr) ~= team then
+						joinTeam(team)
 					end
 	
 					task.wait(Retry.Value)

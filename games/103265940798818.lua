@@ -40,15 +40,17 @@ local function canCast()
 	if not FishingController or not FishingAction then return false end
 	if FishingController:GetState() ~= 'Idle' then return false end
 	if not FishingController:IsInZone() then return false end
-	if not PlayerData.Loaded or not PlayerData.Data then return false end
-	local magnet = PlayerData.Data.EquippedMagnet
+	local data = PlayerData.Loaded and PlayerData.Data
+	if not data then return false end
+	local magnet = data.EquippedMagnet
 	return magnet ~= nil and magnet ~= ''
 end
 
 local function perfectHold(offset)
-	local zone = CastConfig.PerfectZone
+	local config = CastConfig
+	local zone = config.PerfectZone
 	local position = math.clamp(1 - (zone / 2) + ((offset or 0) / 100), 0, 1)
-	return CastConfig.CycleTime / 2 * position
+	return config.CycleTime / 2 * position
 end
 
 local function currentCastId()
@@ -128,21 +130,24 @@ run(function()
 		Name = 'AutoFish',
 		Function = function(callback)
 			if callback then
+				local controller = FishingController
+				local action = FishingAction
+	
 				repeat
 					if canCast() then
 						castAndHold(HoldOffset.Value)
 	
 						local deadline = os.clock() + 10
-						repeat task.wait(0.05) until FishingController:GetState() == 'Reeling' or os.clock() > deadline
+						repeat task.wait(0.05) until controller:GetState() == 'Reeling' or os.clock() > deadline
 	
 						local reelStart = os.clock()
-						while FishingController:GetState() == 'Reeling' and os.clock() - reelStart < 15 do
-							FishingAction:FireServer('Tap', currentCastId())
+						while controller:GetState() == 'Reeling' and os.clock() - reelStart < 15 do
+							action:FireServer('Tap', currentCastId())
 							task.wait(0.1)
 						end
 	
 						local settle = os.clock() + 5
-						repeat task.wait(0.1) until FishingController:GetState() == 'Idle' or os.clock() > settle
+						repeat task.wait(0.1) until controller:GetState() == 'Idle' or os.clock() > settle
 						task.wait(RecastDelay.Value)
 					end
 	
@@ -206,8 +211,10 @@ run(function()
 				SellRequest = SellRequest or Remotes:WaitForChild('SellRequest')
 				TravelRequest = TravelRequest or Remotes:WaitForChild('TravelRequest')
 	
+				local controller = FishingController
+	
 				repeat
-					if isBagFull() and FishingController:GetState() == 'Idle' then
+					if isBagFull() and controller:GetState() == 'Idle' then
 						travel('Sell')
 						task.wait(0.6)
 						local payout = sellAll()
@@ -261,7 +268,8 @@ run(function()
 		local nextLevel = UpgradeConfig.GetLevel(upgrade, level + 1)
 		if not nextLevel then return false end
 	
-		local cash = PlayerData.Data and PlayerData.Data.Cash or 0
+		local data = PlayerData.Data
+		local cash = data and data.Cash or 0
 		if cash < nextLevel.Price then return false end
 	
 		local ok, result = pcall(function()
@@ -315,13 +323,17 @@ run(function()
 	local PerfectCast
 	local Notify
 	
+	local mouseButton1 = Enum.UserInputType.MouseButton1
+	local gamepad1 = Enum.UserInputType.Gamepad1
+	
 	PerfectCast = vape.Categories.Utility:CreateModule({
 		Name = 'PerfectCast',
 		Function = function(callback)
 			if callback then
 				PerfectCast:Clean(inputService.InputBegan:Connect(function(input, processed)
 					if processed then return end
-					if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Gamepad1 then return end
+					local inputType = input.UserInputType
+					if inputType ~= mouseButton1 and inputType ~= gamepad1 then return end
 					if not canCast() then return end
 	
 					castAndHold(0)

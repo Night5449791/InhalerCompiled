@@ -78,10 +78,13 @@ end
 entitylib.getEntityColor = function(entity)
 	entity = entity.Player
 	if not (entity and vape.Settings.Modules.Options['Use team color'].Enabled) then return end
-	if table.find(vape.Categories.Friends.ListEnabled, entity.Name) then
-		return Color3.fromHSV(vape.Categories.Friends.Options['Friends color'].Hue, vape.Categories.Friends.Options['Friends color'].Sat, vape.Categories.Friends.Options['Friends color'].Value)
+	local friends = vape.Categories.Friends
+	if table.find(friends.ListEnabled, entity.Name) then
+		local friendsColor = friends.Options['Friends color']
+		return Color3.fromHSV(friendsColor.Hue, friendsColor.Sat, friendsColor.Value)
 	end
-	return tostring(entity.TeamColor) ~= 'White' and entity.TeamColor.Color or nil
+	local teamColor = entity.TeamColor
+	return tostring(teamColor) ~= 'White' and teamColor.Color or nil
 end
 
 sessioninfo:AddItem('Kills', 0)
@@ -153,14 +156,16 @@ run(function()
 	
 		local data = getGunData(gun)
 		local limit = data and data.Range or 800
-		local target, targetPart = getTarget(head.Position, limit)
+		local headPos = head.Position
+		local target, targetPart = getTarget(headPos, limit)
 		if not target or not targetPart then return end
 	
+		local targetPos = targetPart.Position
 		return {{
 			Hit = target.Character,
-			Distance = (targetPart.Position - muzzle.Position).Magnitude,
-			Cframe = CFrame.new(targetPart.Position, head.Position),
-			RayObject = Ray.new(head.Position, (targetPart.Position - head.Position).Unit * limit)
+			Distance = (targetPos - muzzle.Position).Magnitude,
+			Cframe = CFrame.new(targetPos, headPos),
+			RayObject = Ray.new(headPos, (targetPos - headPos).Unit * limit)
 		}}
 	end
 	
@@ -176,12 +181,14 @@ run(function()
 		Name = 'SilentAim',
 		Function = function(callback)
 			if callback then
-				AutoFireRate.Object.Visible = AutoFire.Enabled
-				UseGunRate.Object.Visible = AutoFire.Enabled
-				AutoEquip.Object.Visible = AutoFire.Enabled
+				local autoFire = AutoFire.Enabled
+				AutoFireRate.Object.Visible = autoFire
+				UseGunRate.Object.Visible = autoFire
+				AutoEquip.Object.Visible = autoFire
 	
 				if hooked then return end
-				hookedFn = Remotes.ShootEvent and Remotes.ShootEvent.FireServer
+				local shootEvent = Remotes.ShootEvent
+				hookedFn = shootEvent and shootEvent.FireServer
 				local suc, result = pcall(function()
 					return hookfunction(hookedFn, hookFire)
 				end)
@@ -195,7 +202,7 @@ run(function()
 	
 				local fireDelay = 0
 				repeat
-					if AutoFire.Enabled and old and entitylib.isAlive and Remotes.ShootEvent then
+					if AutoFire.Enabled and old and entitylib.isAlive and shootEvent then
 						local now = os.clock()
 						if now >= fireDelay then
 							local character = lplr.Character
@@ -215,8 +222,9 @@ run(function()
 							elseif data and (data.CurrentAmmo or 1) > 0 then
 								local hit = buildHit(tool)
 								if hit then
-									pcall(old, Remotes.ShootEvent, hit, tool)
-									local rate = UseGunRate.Enabled and data.FireRate and (1 / math.max(data.FireRate, 0.01)) or AutoFireRate.Value
+									pcall(old, shootEvent, hit, tool)
+									local fireRate = data.FireRate
+									local rate = UseGunRate.Enabled and fireRate and (1 / math.max(fireRate, 0.01)) or AutoFireRate.Value
 									fireDelay = now + 1 / math.max(rate, 1)
 								end
 							end
@@ -309,6 +317,7 @@ run(function()
 				repeat
 					local clock = os.clock()
 					if arrestCooldown < clock and Remotes.arrest then
+						local arrestRemote = Remotes.arrest
 						local handcuffs = entitylib.isAlive and lplr.Character:FindFirstChild('Handcuffs')
 						if not HandCheck.Enabled or handcuffs then
 							local entities = entitylib.AllPosition({
@@ -319,10 +328,11 @@ run(function()
 							})
 	
 							for _, ent in entities do
-								if ent.Character and not ent.Character:GetAttribute('Arrested') then
-									local torso = ent.Character:FindFirstChild('Torso') or ent.RootPart
+								local character = ent.Character
+								if character and not character:GetAttribute('Arrested') then
+									local torso = character:FindFirstChild('Torso') or ent.RootPart
 									local suc, result = pcall(function()
-										return Remotes.arrest:InvokeServer(torso)
+										return arrestRemote:InvokeServer(torso)
 									end)
 	
 									if suc and result == true then
@@ -389,14 +399,16 @@ run(function()
 					Inmates = 'Bright orange',
 					Neutral = 'Medium stone grey'
 				}
-				local color = colors[Team.Value]
+				local team = Team.Value
+				local color = colors[team]
 				local key = jobKey()
+				local remote = Remotes.R
 	
-				if color and key and Remotes.R then
+				if color and key and remote then
 					local suc = pcall(function()
-						Remotes.R:InvokeServer(nil, color, key)
+						remote:InvokeServer(nil, color, key)
 					end)
-					vape:CreateNotification('AutoTeam', suc and ('Switched to '..Team.Value) or 'Failed to switch team', 5)
+					vape:CreateNotification('AutoTeam', suc and ('Switched to '..team) or 'Failed to switch team', 5)
 				end
 	
 				task.wait(0.2)

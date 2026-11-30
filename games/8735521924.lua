@@ -73,10 +73,11 @@ local fireSignal = (getgenv and getgenv().firesignal) or _G.firesignal
 
 run(function()
 	if typeof(fireSignal) ~= 'function' then return end
+	local playerGui = lplr.PlayerGui
 	task.spawn(function()
 		local fired = false
 		repeat
-			for _, obj in lplr.PlayerGui:GetDescendants() do
+			for _, obj in playerGui:GetDescendants() do
 				if obj:IsA('GuiButton') and obj.Visible then
 					local matched = false
 					if obj:IsA('TextButton') and obj.Text:upper():find('PRESS TO PLAY', 1, true) then
@@ -161,9 +162,9 @@ run(function()
 			return oldnamecall(...)
 		end
 	
-		local entity, part = getTarget(ray.Origin)
+		local origin = ray.Origin
+		local entity, part = getTarget(origin)
 		if entity and part then
-			local origin = ray.Origin
 			ray = Ray.new(origin, CFrame.lookAt(origin, part.Position).LookVector * ray.Direction.Magnitude)
 		end
 	
@@ -441,18 +442,21 @@ run(function()
 	
 	local function recordKick()
 		local userId = tostring(lplr.UserId)
+		local jobId = game.JobId
 		local data = loadKickData()
-		local entry = type(data[userId]) == 'table' and data[userId] or {}
-		entry.jobs = type(entry.jobs) == 'table' and entry.jobs or {}
+		local stored = data[userId]
+		local entry = type(stored) == 'table' and stored or {}
+		local jobs = type(entry.jobs) == 'table' and entry.jobs or {}
+		entry.jobs = jobs
 	
-		for _, job in entry.jobs do
-			if type(job) == 'table' and job.jobid == game.JobId then
+		for _, job in jobs do
+			if type(job) == 'table' and job.jobid == jobId then
 				return
 			end
 		end
 	
-		entry.jobs[#entry.jobs + 1] = {
-			jobid = game.JobId,
+		jobs[#jobs + 1] = {
+			jobid = jobId,
 			timestamp = os.date('!%Y-%m-%dT%H:%M:%SZ')
 		}
 		data[userId] = entry
@@ -497,11 +501,14 @@ run(function()
 	
 		local candidates = {}
 		local visited = {}
+		local jobId = game.JobId
+		local maxPlayers = playersService.MaxPlayers
 		for _, server in data.data do
-			if server.id ~= game.JobId and tonumber(server.playing) < playersService.MaxPlayers then
-				visited[#visited + 1] = server.id
-				if not logged[server.id] then
-					candidates[#candidates + 1] = server.id
+			local id = server.id
+			if id ~= jobId and tonumber(server.playing) < maxPlayers then
+				visited[#visited + 1] = id
+				if not logged[id] then
+					candidates[#candidates + 1] = id
 				end
 			end
 		end
@@ -541,9 +548,7 @@ run(function()
 		end
 	
 		valueConnection = counter:GetPropertyChangedSignal('Value'):Connect(check)
-		AntiVotekick:Clean(function()
-			valueConnection = nil
-		end)
+		AntiVotekick:Clean(valueConnection)
 		check()
 	end
 	
