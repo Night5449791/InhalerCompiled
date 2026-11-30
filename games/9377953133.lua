@@ -1,0 +1,170 @@
+local loadstring = function(...)
+	local res, err = loadstring(...)
+	if err and vape then vape:CreateNotification('Vape', 'Failed to load : '..err, 30, 'alert') end
+	return res
+end
+local isfile = isfile or function(file)
+	local suc, res = pcall(function() return readfile(file) end)
+	return suc and res ~= nil and res ~= ''
+end
+local function downloadFile(path, func)
+	if not isfile(path) then
+		local suc, res = pcall(function()
+			local commit = isfile('InhalerV4/profiles/commit.txt') and readfile('InhalerV4/profiles/commit.txt') or 'main'
+			return game:HttpGet('https://raw.githubusercontent.com/Night5449791/InhalerCompiled/'..commit..'/'..select(1, path:gsub('InhalerV4/', '')), true)
+		end)
+		if not suc or res == '404: Not Found' then error(res) end
+		if path:find('.lua') then res = '--This watermark is used to delete the file if its cached, remove it to make the file persist after inhaler updates.\n'..res end
+		writefile(path, res)
+	end
+	return (func or readfile)(path)
+end
+local run = function(func)
+	func()
+end
+local queue_on_teleport = queue_on_teleport or function() end
+local cloneref = cloneref or function(obj)
+	return obj
+end
+
+local playersService = cloneref(game:GetService('Players'))
+local replicatedStorage = cloneref(game:GetService('ReplicatedStorage'))
+local runService = cloneref(game:GetService('RunService'))
+local inputService = cloneref(game:GetService('UserInputService'))
+local httpService = cloneref(game:GetService('HttpService'))
+
+local gameCamera = cloneref(workspace.CurrentCamera or workspace:FindFirstChildWhichIsA('Camera'))
+local lplr = playersService.LocalPlayer
+local vape = shared.vape
+local entitylib = vape.Libraries.entity
+local targetinfo = vape.Libraries.targetinfo
+local sessioninfo = vape.Libraries.sessioninfo
+local whitelist = vape.Libraries.whitelist
+
+local Remotes = {}
+
+run(function()
+	if typeof(getactorthreads) == 'function' then
+		local ok, threads = pcall(getactorthreads)
+		if ok and type(threads) == 'table' then
+			for _, thread in threads do
+				pcall(task.cancel, thread)
+			end
+		end
+	end
+
+	if not replicatedStorage then return end
+
+	for _, name in {'SwordSwingRemote', 'HFR', 'HR', 'Equip', 'Duel', 'EvalRemote', 'Message'} do
+		local event = replicatedStorage:FindFirstChild(name)
+		if event then Remotes[name] = event end
+	end
+end)
+
+entitylib.targetCheck = function(entity)
+	if entity.TeamCheck then
+		return entity:TeamCheck()
+	end
+	if entity.NPC then return true end
+
+	local player = entity.Player
+	if table.find(vape.Categories.Friends.ListEnabled, player.Name) then return false end
+	if not select(2, whitelist:get(player)) then return false end
+
+	local team, targetTeam = lplr.Team, player.Team
+	if not team or not targetTeam then return true end
+	return team ~= targetTeam
+end
+
+entitylib.getEntityColor = function(entity)
+	entity = entity.Player
+	if not (entity and vape.Settings.Modules.Options['Use team color'].Enabled) then return end
+
+	local friends = vape.Categories.Friends
+	if table.find(friends.ListEnabled, entity.Name) then
+		local color = friends.Options['Friends color']
+		return Color3.fromHSV(color.Hue, color.Sat, color.Value)
+	end
+
+	local teamColor = entity.TeamColor
+	return tostring(teamColor) ~= 'White' and teamColor.Color or nil
+end
+
+sessioninfo:AddItem('Kills', 0)
+
+vape:Clean(function()
+	table.clear(Remotes)
+end)
+
+entitylib.start()
+
+for _, v in {'Reach', 'HitBoxes', 'SilentAim', 'TriggerBot', 'AutoClicker', 'Phase', 'VehicleModifications'} do
+	vape:Remove(v)
+end
+
+
+run(function()
+	local Killaura
+	local Targets
+	local Range
+	local Delay
+	
+	local fireTouch = typeof(firetouchinterest) == 'function' and firetouchinterest or nil
+	
+	local function swingAt(entity)
+		if not entitylib.isAlive or not entity or not entity.RootPart then return end
+	
+		local character = entitylib.character.Character
+		local tool = character and character:FindFirstChildOfClass('Tool')
+		local handle = tool and tool:FindFirstChild('Handle')
+		if not handle then return end
+	
+		pcall(function()
+			tool:Activate()
+		end)
+	
+		if not fireTouch then return end
+		pcall(fireTouch, handle, entity.RootPart, 0)
+		task.wait(0.01)
+		pcall(fireTouch, handle, entity.RootPart, 1)
+	end
+	
+	Killaura = vape.Categories.Blatant:CreateModule({
+		Name = 'Killaura',
+		Function = function(callback)
+			if callback then
+				repeat
+					local target = entitylib.EntityPosition({
+						Range = Range.Value,
+						Part = 'RootPart',
+						Players = Targets.Players.Enabled,
+						NPCs = Targets.NPCs.Enabled,
+						Wallcheck = Targets.Walls.Enabled and true or nil
+					})
+					swingAt(target)
+					task.wait(Delay.Value)
+				until not Killaura.Enabled
+			end
+		end,
+		Tooltip = 'Uses normal sword activation. The game checks handle size, transparency and swing timing, so no reach edits are applied'
+	})
+	Targets = Killaura:CreateTargets({
+		Players = true
+	})
+	Range = Killaura:CreateSlider({
+		Name = 'Range',
+		Min = 1,
+		Max = 30,
+		Default = 15,
+		Suffix = 'studs'
+	})
+	Delay = Killaura:CreateSlider({
+		Name = 'Swing Delay',
+		Min = 0.2,
+		Max = 1,
+		Decimal = 10,
+		Default = 0.2,
+		Suffix = 'seconds'
+	})
+	
+end)
