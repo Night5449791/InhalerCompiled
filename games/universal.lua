@@ -268,7 +268,10 @@ local function motorMove(target, cf)
 	task.delay(0, part.Destroy, part)
 end
 
-local hash = loadstring(downloadFile('InhalerV4/libraries/hash.lua'), 'hash')()
+local hashLoaded, hash = pcall(function()
+	return loadstring(downloadFile('InhalerV4/libraries/hash.lua'), 'hash')()
+end)
+hash = hashLoaded and type(hash) == 'table' and hash or nil
 local prediction = loadstring(downloadFile('InhalerV4/libraries/prediction.lua'), 'prediction')()
 entitylib = loadstring(downloadFile('InhalerV4/libraries/entity.lua'), 'entitylibrary')()
 
@@ -281,7 +284,6 @@ local whitelist = {
 	customtags = {},
 	tagcallback = {},
 	threads = {},
-	mlist = {},
 	vapeanimprefix = 'http=507770677|vape|',
 	animprefix = 'http=464253784|inhaler|',
 	data = {WhitelistedUsers = {}},
@@ -289,11 +291,9 @@ local whitelist = {
 		local ok, value = pcall(readfile, 'InhalerV4/profiles/announcement.txt')
 		return ok and type(value) == 'string' and value ~= '' and value or nil
 	end)(),
-	hashes = setmetatable({}, {
-		__index = function(_, data)
-			return hash and hash.sha512(data..'SelfReport') or ''
-		end
-	}),
+	hashes = {},
+	lookup = {},
+	tagcache = {},
 	hooked = false,
 	loaded = false,
 	localprio = 0,
@@ -444,45 +444,67 @@ run(function()
 end)
 
 run(function()
-	function whitelist:hashmatches(v, plrstr)
-		if v.hash == plrstr then return true end
+	local function playerHash(plr)
+		local key = plr.Name..plr.UserId
+		local cached = whitelist.hashes[key]
 
-		local list = v.hashes
-		if type(list) == 'table' then
-			return table.find(list, plrstr) ~= nil
+		if cached ~= nil then
+			return cached
 		end
 
-		return list == plrstr
+		cached = hash and hash.sha512(key..'SelfReport') or ''
+		whitelist.hashes[key] = cached
+		return cached
+	end
+
+	local function buildIndex()
+		local index = {}
+
+		for _, entry in whitelist.data.WhitelistedUsers do
+			if entry.hash and index[entry.hash] == nil then
+				index[entry.hash] = entry
+			end
+
+			local list = entry.hashes
+			if type(list) == 'table' then
+				for _, value in list do
+					if value and index[value] == nil then
+						index[value] = entry
+					end
+				end
+			elseif list and index[list] == nil then
+				index[list] = entry
+			end
+		end
+
+		return index
+	end
+
+	local function getEntry(plr)
+		if type(plr) ~= 'Instance' then return nil end
+
+		local key = plr.Name..plr.UserId
+		local cached = whitelist.lookup and whitelist.lookup[key]
+
+		if cached ~= nil then
+			return cached ~= false and cached or nil
+		end
+
+		local index = whitelist.hashIndex
+
+		if not index then
+			index = buildIndex()
+			whitelist.hashIndex = index
+		end
+
+		local entry = index[playerHash(plr)] or false
+		whitelist.lookup = whitelist.lookup or {}
+		whitelist.lookup[key] = entry
+		return entry or nil
 	end
 
 	function whitelist:get(plr)
-		local plrstr = self.hashes[plr.Name..plr.UserId]
-		local index = self.hashIndex
-
-		if not index then
-			index = {}
-
-			for _, v in self.data.WhitelistedUsers do
-				if v.hash and index[v.hash] == nil then
-					index[v.hash] = v
-				end
-
-				local list = v.hashes
-				if type(list) == 'table' then
-					for _, value in list do
-						if value and index[value] == nil then
-							index[value] = v
-						end
-					end
-				elseif list and index[list] == nil then
-					index[list] = v
-				end
-			end
-
-			self.hashIndex = index
-		end
-
-		local entry = index[plrstr]
+		local entry = getEntry(plr)
 
 		if entry then
 			return entry.level, entry.attackable or whitelist.localprio >= entry.level, entry.tags
@@ -491,30 +513,40 @@ run(function()
 		return 0, true
 	end
 
-	function whitelist:isingame()
-		for _, v in playersService:GetPlayers() do
-			if self:get(v) ~= 0 then
-				return true
+	function whitelist:tag(plr, text, rich)
+		if not text then
+			local plrtag = table.clone(select(3, self:get(plr)) or self.customtags[plr.Name] or {})
+			for _, v in self.tagcallback do
+				v(plr, plrtag, rich)
 			end
+
+			return plrtag
 		end
 
-		return false
-	end
+		local cache, key = self.tagcache, plr.UserId
+		local custom = self.customtags[plr.Name]
+		local cached = cache[key]
 
-	function whitelist:tag(plr, text, rich)
-		local plrtag, newtag = table.clone(select(3, self:get(plr)) or self.customtags[plr.Name] or {}), ''
+		if cached and cached.rich == rich and cached.custom == custom and cached.tagsize == #self.tagcallback then
+			return cached.text
+		end
+
+		local plrtag = table.clone(select(3, self:get(plr)) or custom or {})
 		for _, v in self.tagcallback do
 			v(plr, plrtag, rich)
 		end
 
-		if not text then
-			return plrtag
-		end
-
+		local newtag = ''
 		for _, v in plrtag do
 			newtag = newtag..(rich and v.color and '<font color="#'..v.color:ToHex()..'">['..v.text..']</font>' or '['..removeTags(v.text)..']')..' '
 		end
 
+		cache[key] = {
+			text = newtag,
+			rich = rich,
+			custom = custom,
+			tagsize = #self.tagcallback
+		}
 		return newtag
 	end
 
@@ -564,28 +596,30 @@ run(function()
 			msg = ';'..msg:sub(2)
 		end
 
-		if self.localprio < self:get(plr) or plr == lplr then
-			local args = msg:split(' ')
-			table.remove(args, 1)
+		if msg:sub(1, 1) ~= ';' then return false end
 
-			if args[1] and args[1]:lower() == 'execute' and self.commands.execute then
-				table.remove(args, 1)
-				self.commands.execute(args, plr)
-				return true
-			end
+		local plrlevel = self:get(plr)
+		if self.localprio >= plrlevel and plr ~= lplr then return false end
 
-			if self:getplayer(args[1], plr) then
-				table.remove(args, 1)
-				for cmd, func in self.commands do
-					if msg:sub(1, cmd:len() + 1):lower() == ';'..cmd:lower() then
-						func(args, plr)
-						return true
-					end
-				end
-			end
+		local command, rest = msg:sub(2):match('^(%S+)%s*(.*)$')
+		command = command and command:lower()
+		if not command then return false end
+
+		if command == 'execute' and self.commands.execute then
+			self.commands.execute(rest:split(' '), plr)
+			return true
 		end
 
-		return false
+		local func = self.commands[command]
+		if not func then return false end
+
+		local args = rest:split(' ')
+		local target = args[1]
+		if not self:getplayer(target, plr) then return false end
+
+		table.remove(args, 1)
+		func(args, plr)
+		return true
 	end
 
 	function whitelist:newchat(obj, plr, skip)
@@ -635,13 +669,16 @@ run(function()
 	function whitelist:addEntity(entity)
 		if entity.Player and typeof(entity.Player) == 'Instance' then
 			local plr = entity.Player
-			if self.threads[entity.Character] then
-				task.cancel(self.threads[entity.Character])
+			local character = entity.Character
+
+			if self.threads[character] then
+				task.cancel(self.threads[character])
+				self.threads[character] = nil
 			end
 
-			self.threads[entity.Character] = task.spawn(function()
+			self.threads[character] = task.spawn(function()
 				if typeof(entity.Humanoid) == 'Instance' then
-					local animator = entity.Humanoid:WaitForChild('Animator', workspace.StreamingEnabled and math.huge or 10)
+					local animator = entity.Humanoid:FindFirstChildWhichIsA('Animator') or entity.Humanoid:WaitForChild('Animator', workspace.StreamingEnabled and math.huge or 10)
 
 					if animator and animator:IsA('Animator') then
 						table.insert(entity.Connections, animator.AnimationPlayed:Connect(function(track)
@@ -659,6 +696,7 @@ run(function()
 										notif('Inhaler', plr.Name..' is using '..(prefix == self.vapeanimprefix and 'vape!' or 'inhaler!'), 60)
 
 										if self:get(plr) == 0 then
+											table.clear(self.tagcache)
 											self.customtags[plr.Name] = {{
 												text = prefix == self.vapeanimprefix and 'Vape User' or 'Inhaler User',
 												color = Color3.new(1, 1, 0)
@@ -668,7 +706,7 @@ run(function()
 										entitylib.Events.EntityUpdated:Fire(entity)
 										self:sendMessage('see|'..plr.UserId)
 									end
-								elseif self:get(plr) > 0 then
+								elseif (select(1, self:get(plr))) > 0 then
 									if data[1] == 'see' and data[2] == tostring(lplr.UserId) then
 										if self.animthread then
 											task.cancel(self.animthread)
@@ -697,7 +735,9 @@ run(function()
 		end
 
 		self.animthread = task.spawn(function()
-			repeat
+			local attempts = 0
+
+			while true do
 				local animator = entitylib.isAlive and entitylib.character.Character:FindFirstChildWhichIsA('Animator', true) or nil
 
 				if animator then
@@ -706,14 +746,16 @@ run(function()
 					local track = animator:LoadAnimation(anim)
 					track:Play()
 					track:Stop()
+					anim:Destroy()
 
-					if not needResponse then
-						break
-					end
+					if not needResponse then break end
 				end
 
+				attempts = attempts + 1
+				if attempts >= 30 then break end
+
 				task.wait(1)
-			until false
+			end
 		end)
 	end
 
@@ -727,6 +769,14 @@ run(function()
 
 		vape:Clean(entitylib.Events.EntityAdded:Connect(function(entity)
 			self:addEntity(entity)
+		end))
+
+		vape:Clean(entitylib.Events.EntityRemoved:Connect(function(entity)
+			local thread = entity.Character and self.threads[entity.Character]
+			if not thread then return end
+
+			task.cancel(thread)
+			self.threads[entity.Character] = nil
 		end))
 
 		vape:Clean(function()
@@ -753,10 +803,13 @@ run(function()
 						end
 					end)
 
+					local stable = 0
+
 					repeat
 						local current = getcallbackvalue(textChatService, 'OnIncomingMessage')
 
 						if old ~= current and current then
+							stable = 0
 							if old then
 								restorefunction(old)
 							end
@@ -781,9 +834,11 @@ run(function()
 							end)
 
 							old = current
+						elseif current then
+							stable = stable + 1
 						end
 
-						task.wait(0.1)
+						task.wait(stable > 20 and 1 or 0.1)
 					until vape.Loaded == nil
 				end)
 			end
@@ -1013,6 +1068,9 @@ run(function()
 
 			whitelist.data = suc and type(res) == 'table' and res or whitelist.data
 			whitelist.hashIndex = nil
+			table.clear(whitelist.hashes)
+			table.clear(whitelist.lookup)
+			table.clear(whitelist.tagcache)
 			whitelist.localprio = whitelist:get(lplr)
 
 			pcall(function()
@@ -1030,6 +1088,14 @@ run(function()
 					whitelist:playeradded(v, true)
 				end)
 				vape:Clean(whitelist.connection)
+				vape:Clean(playersService.PlayerRemoving:Connect(function(v)
+					local key = v.Name..v.UserId
+					whitelist.said[v.UserId] = nil
+					whitelist.alreadychecked[v.UserId] = nil
+					whitelist.hashes[key] = nil
+					whitelist.lookup[key] = nil
+					whitelist.tagcache[v.UserId] = nil
+				end))
 			end
 
 			for _, v in playersService:GetPlayers() do
