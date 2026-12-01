@@ -1370,7 +1370,9 @@ run(function()
 		end,
 		Tooltip = 'Smoothly aims to closest valid target'
 	})
-	Targets = AimAssist:CreateTargets({Players = true})
+	Targets = AimAssist:CreateTargets({
+		Players = true
+	})
 	Mode = AimAssist:CreateDropdown({
 		Name = 'Mode',
 		List = {'Mouse', 'Position'},
@@ -1602,7 +1604,7 @@ run(function()
 			return Range.Value
 		end
 
-		return math.min(viewport.Y / 2 * math.tan(math.rad(CircleFOV.Value) / 2) / cameraTan, viewport.Magnitude)
+		return math.min(viewport.Y / 2 * math.tan(math.rad(CircleFOV.Value) / 2) / cameraTan, viewport.Y / 2)
 	end
 
 	local function updateCircle()
@@ -6963,10 +6965,10 @@ run(function()
 	Spotify:CreateFont({
 		Name = 'Font',
 		Default = 'Arial',
-		Function = function(value)
-			title.FontFace = value
-			artist.FontFace = value
-			duration.FontFace = value
+		Function = function(val)
+			title.FontFace = val
+			artist.FontFace = val
+			duration.FontFace = val
 		end
 	})
 	
@@ -8043,7 +8045,6 @@ run(function()
 	Anchor.CanTouch = false
 	Anchor.Transparency = 1
 	Anchor.Size = Vector3.new(1, 1, 1)
-	Anchor.Parent = Folder
 	local anchorParented = false
 	local oldphys, oldsend
 	local boxes = {}
@@ -8114,7 +8115,7 @@ run(function()
 					boxes[partName] = box
 				end
 	
-				box.CFrame = part.CFrame
+				box.CFrame = part.CFrame - Anchor.CFrame
 			end
 		end
 	end
@@ -9984,7 +9985,6 @@ run(function()
 	ShowSeconds = Clock:CreateToggle({
 		Name = 'Show seconds'
 	})
-	
 	label = Instance.new('TextLabel')
 	label.Size = UDim2.new(0, 100, 0, 41)
 	label.BackgroundTransparency = 0.6

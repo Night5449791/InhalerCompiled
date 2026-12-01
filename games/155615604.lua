@@ -318,6 +318,10 @@ run(function()
 			return false
 		end
 
+		if teamBlacklist and teamBlacklist[entity.Player.Team.Name] then
+			return false
+		end
+
 		return entity.Health > 0 and entity.Humanoid:GetState() ~= Enum.HumanoidStateType.Dead and entity.SpawnTime < os.clock() and not entity.Character.FindFirstChildWhichIsA(entity.Character, 'ForceField') and (entity.Player.Team ~= teams.Inmates or (skipCheck or entity.Character:GetAttribute('Trespassing') or entity.Character:GetAttribute('Hostile')))
 	end
 
@@ -1059,7 +1063,7 @@ run(function()
 								AttackCheck = not taser,
 								Wallcheck = Target.Walls.Enabled and true or nil,
 								Wallbang = Wallbang.Enabled and entitylib.character.RootPart.Position or nil,
-							TeamBlacklist = TeamBlacklist.Enabled and blacklist,
+								TeamBlacklist = TeamBlacklist.Enabled and blacklist,
 								Part = 'Head',
 								Origin = headPosition,
 								Players = Target.Players.Enabled
@@ -3556,6 +3560,13 @@ run(function()
 		pcall(say, text)
 	end
 	
+	local function sendPreset(channel)
+		local preset = Presets['So close']
+		if preset then
+			pcall(channel.SendPresetAsync, channel, preset)
+		end
+	end
+	
 	local function sendMessage(obj)
 		local name = (obj or ''):match('^%s*(.-)%s*$')
 		if name == '' or name == lplr.DisplayName or name == lplr.Name then return end
@@ -3570,11 +3581,10 @@ run(function()
 			local channel = textChatService.ChatInputBarConfiguration.TargetTextChannel
 	
 			if textChatService:CanUserChatAsync(lplr.UserId) then
-				channel:SendAsync(message)
-				channel:SendPresetAsync(Presets['So close'])
-			else
-				channel:SendPresetAsync(Presets['So close'])
+				pcall(channel.SendAsync, channel, message)
 			end
+	
+			sendPreset(channel)
 		else
 			replicatedStorage.DefaultChatSystemChatEvents.SayMessageRequest:FireServer(message, 'All')
 		end

@@ -283,21 +283,19 @@ run(function()
 						local origin = root.Position
 	
 						for _, plr in playersService:GetPlayers() do
-							if plr == lplr or not sentence.isDowned(plr) or not sentence.isTarget(plr) then continue end
-	
 							local other = sentence.root(plr)
-							if not other or (other.Position - origin).Magnitude > range then continue end
-	
-							local prompt = other:FindFirstChild('ArrestPrompt')
-							if not prompt then continue end
-	
-							prompt.MaxActivationDistance = range
-							prompt.HoldDuration = 0
-							pcall(prompt.InputHoldBegin, prompt)
-							task.wait()
-							pcall(prompt.InputHoldEnd, prompt)
-							task.wait(ArrestDelay.Value)
-							break
+							if plr ~= lplr and sentence.isDowned(plr) and sentence.isTarget(plr) and other and (other.Position - origin).Magnitude <= range then
+								local prompt = other:FindFirstChild('ArrestPrompt')
+								if prompt then
+									prompt.MaxActivationDistance = range
+									prompt.HoldDuration = 0
+									pcall(prompt.InputHoldBegin, prompt)
+									task.wait()
+									pcall(prompt.InputHoldEnd, prompt)
+									task.wait(ArrestDelay.Value)
+									break
+								end
+							end
 						end
 					end
 	
@@ -399,11 +397,8 @@ run(function()
 						local origin = root.Position
 	
 						for _, plr in playersService:GetPlayers() do
-							if plr == lplr or not sentence.isDowned(plr) then continue end
-							if teamCheck and not sentence.isTarget(plr) then continue end
-	
 							local other = sentence.root(plr)
-							if other and (other.Position - origin).Magnitude <= range then
+							if plr ~= lplr and sentence.isDowned(plr) and (not teamCheck or sentence.isTarget(plr)) and other and (other.Position - origin).Magnitude <= range then
 								sentence.fire('CarryStompEvent', 'EPress')
 								break
 							end

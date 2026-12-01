@@ -12,14 +12,31 @@ local function getExecutorFunc(name)
 end
 
 local function hookFunction(original, replacement)
-	if typeof(hookfunction) ~= 'function' then return original end
-	if typeof(iscclosure) == 'function' and iscclosure(original) and typeof(oth) == 'table' and typeof(oth.hook) == 'function' then
+	local oth = getExecutorFunc('oth')
+	if typeof(oth) == 'table' and typeof(oth.hook) == 'function' and typeof(iscclosure) == 'function' and iscclosure(original) then
 		return oth.hook(original, replacement)
 	end
+
+	local hookfunction = getExecutorFunc('hookfunction')
+	if not hookfunction then return original end
 	if typeof(islclosure) == 'function' and islclosure(replacement) and typeof(newcclosure) == 'function' then
 		replacement = newcclosure(replacement)
 	end
+
 	return hookfunction(original, replacement)
+end
+
+local function restoreFunction(hookedFunc, original)
+	local restore = getExecutorFunc('restorefunction')
+	if restore then
+		local suc = pcall(restore, hookedFunc)
+		if suc then return end
+	end
+
+	local hookfunction = getExecutorFunc('hookfunction')
+	if hookfunction then
+		pcall(hookfunction, hookedFunc, original)
+	end
 end
 
 function adonis.Detect()
@@ -95,7 +112,7 @@ end
 
 function adonis.Restore()
 	for detectionFunc, original in hooks do
-		pcall(hookfunction, detectionFunc, original)
+		restoreFunction(detectionFunc, original)
 	end
 
 	table.clear(hooks)

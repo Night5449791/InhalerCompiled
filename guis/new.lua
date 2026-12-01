@@ -274,9 +274,13 @@ uipallet = {
 	Main = Color3.fromRGB(26, 25, 26),
 	Text = Color3.fromRGB(200, 200, 200),
 	Font = Font.fromEnum(Enum.Font.Arimo),
-	FontSemiBold = Font.new('rbxasset://fonts/families/Arimo.json', Enum.FontWeight.SemiBold),
 	Tween = TweenInfo.new(0.15, Enum.EasingStyle.Linear)
 }
+
+uipallet.FontSemiBold = uipallet.Font
+pcall(function()
+	uipallet.FontSemiBold = Font.new('rbxasset://fonts/families/Arimo.json', Enum.FontWeight.SemiBold)
+end)
 
 do
 	local data = isfile('InhalerV4/profiles/color.txt') and loadJson('InhalerV4/profiles/color.txt')

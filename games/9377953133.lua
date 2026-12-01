@@ -206,7 +206,7 @@ run(function()
 			if callback then
 				repeat
 					local entities = entitylib.AllPosition({
-						Range = math.min(Range.Value, 7),
+						Range = Range.Value,
 						Part = 'RootPart',
 						Players = Targets.Players.Enabled,
 						NPCs = Targets.NPCs.Enabled,
@@ -226,7 +226,7 @@ run(function()
 	Range = Killaura:CreateSlider({
 		Name = 'Range',
 		Min = 1,
-		Max = 10,
+		Max = 7,
 		Default = 6,
 		Suffix = 'studs'
 	})
