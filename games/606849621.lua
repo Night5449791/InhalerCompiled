@@ -85,6 +85,14 @@ local function getVehicleSeat(entity)
 	end
 end
 
+local function getCachedEntitySeat(entity)
+	if not entity.Seat then
+		entity.Seat = getVehicleSeat(entity)
+	end
+
+	return entity.Seat
+end
+
 local function isFriend(plr, recolor)
 	if vape.Categories.Friends.Options['Use friends'].Enabled then
 		local friend = table.find(vape.Categories.Friends.ListEnabled, plr.Name) and true
@@ -355,8 +363,10 @@ run(function()
 
 	entitylib.getUpdateConnections = function(entity)
 		local hum = entity.Humanoid
-		local character = entity.Character
-		entity.InVehicle = not character:GetAttribute('HasHandcuffs') and (character:GetAttribute('InVehicle') or entity.InVehicle)
+		local isInVehicle = entity.Character:GetAttribute('InVehicle')
+		entity.Seat = isInVehicle and entity.Seat or nil
+		entity.VehicleState = isInVehicle
+		entity.InVehicle = not entity.Character:GetAttribute('HasHandcuffs') and (isInVehicle or entity.InVehicle)
 		entity.Tazed = entity.Character:FindFirstChild('RagdollNeck') and true or false
 		entity.Illegal = isIllegal(entity, true)
 
@@ -822,6 +832,13 @@ run(function()
 		end
 	end
 
+	for _, connection in getconnections(collectionService:GetInstanceAddedSignal('TouchTrigger')) do
+		if connection.Function and not isexecutorclosure(connection.Function) and debug.info(connection.Function, 'n') == 'AddedFun' then
+			jb.DoorTable = debug.getupvalue(connection.Function, 2)
+			break
+		end
+	end
+
 	table.insert(whitelist.tagcallback, function(plr, plrtag, rich)
 		if plr then
 			local entity = entitylib.getEntity(plr)
@@ -846,6 +863,7 @@ run(function()
 
 	vape:Clean(entitylib.Events.EntityUpdated:Connect(function(entity)
 		local isInVehicle = entity.Character:GetAttribute('InVehicle')
+		entity.Seat = isInVehicle and entity.Seat or nil
 		entity.VehicleState = isInVehicle
 		entity.InVehicle = not entity.Character:GetAttribute('HasHandcuffs') and (isInVehicle or entity.InVehicle)
 		entity.Illegal = isIllegal(entity, true)
