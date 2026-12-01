@@ -13,6 +13,7 @@ local replicatedStorage = cloneref(game:GetService('ReplicatedStorage'))
 local playerScripts
 local beatRemote
 local heartbeat
+local connections = {}
 local tasks = {}
 local oldnamecall
 local hooked
@@ -72,19 +73,15 @@ local function installBeatWatch()
 	local hookfunction = executorFunc('hookfunction')
 	if not hookfunction then return end
 
-	oldnamecall = beatRemote.FireServer
-	hookfunction(oldnamecall, typeof(newcclosure) == 'function' and newcclosure(fireServerHook) or fireServerHook)
+	oldnamecall = hookfunction(beatRemote.FireServer, typeof(newcclosure) == 'function' and newcclosure(fireServerHook) or fireServerHook)
 	hooked = true
 end
 
 local function restoreBeatWatch()
 	if not hooked then return end
-
-	local restore = executorFunc('restorefunction')
-	if restore and beatRemote and beatRemote.FireServer then
-		pcall(restore, beatRemote.FireServer)
+	if oldnamecall then
+		pcall(restorefunction, beatRemote and beatRemote.FireServer or oldnamecall)
 	end
-
 	oldnamecall = nil
 	hooked = nil
 end
@@ -111,6 +108,7 @@ function urban.Stop()
 		pcall(task.cancel, thread)
 	end
 	table.clear(tasks)
+	table.clear(connections)
 
 	beatRemote = nil
 	heartbeat = nil

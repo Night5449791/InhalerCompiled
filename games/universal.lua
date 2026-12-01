@@ -1370,9 +1370,7 @@ run(function()
 		end,
 		Tooltip = 'Smoothly aims to closest valid target'
 	})
-	Targets = AimAssist:CreateTargets({
-		Players = true
-	})
+	Targets = AimAssist:CreateTargets({Players = true})
 	Mode = AimAssist:CreateDropdown({
 		Name = 'Mode',
 		List = {'Mouse', 'Position'},
@@ -1604,7 +1602,7 @@ run(function()
 			return Range.Value
 		end
 
-		return math.min(viewport.Y / 2 * math.tan(math.rad(CircleFOV.Value) / 2) / cameraTan, viewport.Y / 2)
+		return math.min(viewport.Y / 2 * math.tan(math.rad(CircleFOV.Value) / 2) / cameraTan, viewport.Magnitude)
 	end
 
 	local function updateCircle()
@@ -5332,6 +5330,225 @@ run(function()
 end)
 
 run(function()
+	local HallOfMirrors
+	local Mode
+	local Texture
+	local Glass
+	
+	local originals = setmetatable({}, {
+		__mode = 'k'
+	})
+	local skyOriginals = setmetatable({}, {
+		__mode = 'k'
+	})
+	local scanToken = 0
+	local skyFaces = {'SkyboxBk', 'SkyboxDn', 'SkyboxFt', 'SkyboxLf', 'SkyboxRt', 'SkyboxUp'}
+	
+	local function getTextureId()
+		local value = Texture.Value
+		if value == '' or value:find('rbxasset') then return value end
+	
+		local success, asset = pcall(getcustomasset, value)
+		return success and asset or value
+	end
+	
+	local function store(part)
+		if originals[part] then return end
+	
+		originals[part] = {
+			MeshContent = part.MeshContent,
+			Texture = part.Texture,
+			Material = part.Material,
+			Transparency = part.Transparency
+		}
+	end
+	
+	local function makeHomMesh(part)
+		if originals[part] then return end
+	
+		local success, mesh = pcall(function()
+			return assetService:CreateEditableMeshAsync(part.MeshContent, {
+				FixedSize = false
+			})
+		end)
+	
+		if not success or not mesh then
+			store(part)
+			part.Texture = ''
+			part.Material = Enum.Material.Glass
+			return
+		end
+	
+		local changed = false
+		pcall(function()
+			local color = mesh:AddColor(Color3.new(1, 1, 1), 0)
+			for _, face in mesh:GetFaces() do
+				for _, vertex in mesh:GetFaceVertices(face) do
+					mesh:SetVertexFaceColor(vertex, face, color)
+					changed = true
+				end
+			end
+		end)
+	
+		if changed then
+			local contentSuccess, content = pcall(function()
+				return Content.fromObject(mesh)
+			end)
+	
+			if contentSuccess and content then
+				local meshSuccess, newMesh = pcall(function()
+					return assetService:CreateMeshPartAsync(content)
+				end)
+	
+				if meshSuccess and newMesh then
+					store(part)
+					pcall(part.ApplyMesh, part, newMesh)
+				end
+			end
+		end
+	
+		pcall(mesh.Destroy, mesh)
+	
+		if originals[part] and Glass.Enabled then
+			part.Material = Enum.Material.Glass
+		end
+	end
+	
+	local function replaceSkybox(texture)
+		for _, name in skyFaces do
+			local obj = lightingService:FindFirstChild(name)
+			if obj and obj:IsA('Texture') then
+				if not skyOriginals[obj] then
+					skyOriginals[obj] = obj.Texture
+				end
+	
+				obj.Texture = texture
+			end
+		end
+	end
+	
+	local function restore()
+		for part, data in originals do
+			if part.Parent then
+				if data.MeshContent ~= nil then
+					pcall(function()
+						part.MeshContent = data.MeshContent
+					end)
+				end
+	
+				part.Texture = data.Texture
+				part.Material = data.Material
+				part.Transparency = data.Transparency
+			end
+		end
+	
+		for obj, texture in skyOriginals do
+			if obj.Parent then
+				obj.Texture = texture
+			end
+		end
+	
+		table.clear(originals)
+		table.clear(skyOriginals)
+	end
+	
+	local function scan()
+		scanToken = scanToken + 1
+		local token = scanToken
+		local texture = getTextureId()
+	
+		if Mode.Value == 'Meshes' or Mode.Value == 'Everything' then
+			local parts
+			local success, result = pcall(function()
+				return workspace:QueryDescendants('MeshPart')
+			end)
+	
+			if success and type(result) == 'table' then
+				parts = result
+			else
+				parts = {}
+				for _, obj in workspace:GetDescendants() do
+					if obj:IsA('MeshPart') then
+						parts[#parts + 1] = obj
+					end
+				end
+			end
+	
+			for index = 1, #parts do
+				if scanToken ~= token then return end
+	
+				makeHomMesh(parts[index])
+				if index % 25 == 0 then
+					task.wait()
+				end
+			end
+		end
+	
+		if Mode.Value == 'Skybox' or Mode.Value == 'Everything' then
+			replaceSkybox(texture)
+		end
+	end
+	
+	HallOfMirrors = vape.Categories.Render:CreateModule({
+		Name = 'HallOfMirrors',
+		Function = function(callback)
+			if callback then
+				HallOfMirrors:Clean(workspace.DescendantAdded:Connect(function(obj)
+					if not HallOfMirrors.Enabled then return end
+	
+					if obj:IsA('MeshPart') and (Mode.Value == 'Meshes' or Mode.Value == 'Everything') then
+						makeHomMesh(obj)
+					elseif Mode.Value == 'Skybox' or Mode.Value == 'Everything' then
+						for _, name in skyFaces do
+							if obj.Name == name then
+								replaceSkybox(getTextureId())
+								break
+							end
+						end
+					end
+				end))
+	
+				scan()
+			else
+				scanToken = scanToken + 1
+				restore()
+			end
+		end,
+		Tooltip = 'Applies the hall of mirrors effect to MeshParts or replaces the skybox textures.'
+	})
+	Mode = HallOfMirrors:CreateDropdown({
+		Name = 'Mode',
+		List = {'Meshes', 'Skybox', 'Everything'},
+		Function = function()
+			if HallOfMirrors.Enabled then
+				HallOfMirrors:Toggle()
+				HallOfMirrors:Toggle()
+			end
+		end
+	})
+	Texture = HallOfMirrors:CreateTextBox({
+		Name = 'Skybox Texture',
+		Default = 'rbxassetid://0',
+		Placeholder = 'rbxassetid or file path',
+		Function = function()
+			if HallOfMirrors.Enabled then
+				HallOfMirrors:Toggle()
+				HallOfMirrors:Toggle()
+			end
+		end
+	})
+	Glass = HallOfMirrors:CreateToggle({
+		Name = 'Glass Material',
+		Default = true,
+		Tooltip = 'Uses Glass on converted MeshParts.',
+		Function = function()
+			if HallOfMirrors.Enabled then
+				HallOfMirrors:Toggle()
+				HallOfMirrors:Toggle()
+			end
+		end
+	})
+	HallOfMirrors:Clean(restore)
 	
 end)
 
@@ -5857,6 +6074,355 @@ run(function()
 		Darker = true,
 		Visible = false
 	})
+end)
+
+run(function()
+	local NetworkOwnershipDebugger
+	local Target
+	local Position
+	local Speed
+	local TargetName
+	local NoCollide
+	local looping = false
+	local pushed = {}
+	local pushedCollide = {}
+	local partCache
+	local partMembers
+	local partCacheAt = 0
+	local lastPositionText
+	local lastPositionValue
+	local isNetworkOwner
+	local sethiddenProperty
+	local setSimulationRadius
+	local setFflag
+	
+	local function executorShim(name)
+		local env = (getgenv and getgenv()) or _G
+		local func = env[name] or _G[name]
+	
+		return typeof(func) == 'function' and func or nil
+	end
+	
+	isNetworkOwner = executorShim('isnetworkowner')
+	sethiddenProperty = executorShim('sethiddenproperty')
+	setSimulationRadius = executorShim('setsimulationradius')
+	setFflag = executorShim('setfflag')
+	
+	local function parseVector3(text)
+		if text == lastPositionText then
+			return lastPositionValue
+		end
+	
+		lastPositionText = text
+		lastPositionValue = nil
+	
+		local split = text:split(',')
+	
+		if #split ~= 3 then
+			return
+		end
+	
+		local x, y, z = tonumber(split[1]), tonumber(split[2]), tonumber(split[3])
+	
+		if not x or not y or not z then
+			return
+		end
+	
+		lastPositionValue = Vector3.new(x, y, z)
+	
+		return lastPositionValue
+	end
+	
+	local function getTargetPlayer()
+		local name = TargetName.Value:gsub('^%s+', ''):gsub('%s+$', ''):lower()
+	
+		if name == '' then
+			return lplr
+		end
+	
+		local prefixMatch
+	
+		for _, plr in playersService:GetPlayers() do
+			local playerName = plr.Name:lower()
+	
+			if playerName == name then
+				return plr
+			end
+	
+			if not prefixMatch and playerName:sub(1, #name) == name then
+				prefixMatch = plr
+			end
+		end
+	
+		return prefixMatch
+	end
+	
+	local function getTargetPosition()
+		if Target.Value == 'Player' then
+			local player = getTargetPlayer()
+			local character = player and player.Character
+	
+			if not character then
+				return
+			end
+	
+			local root = character:FindFirstChild('HumanoidRootPart')
+	
+			return root and root.Position
+		end
+	
+		return parseVector3(Position.Value)
+	end
+	
+	local function isNetworkOwned(part)
+		if not isNetworkOwner then
+			return true
+		end
+	
+		local success, owned = pcall(isNetworkOwner, part)
+		return success and owned
+	end
+	
+	local function setMaxSimRadius()
+		if sethiddenProperty then
+			pcall(sethiddenProperty, lplr, 'SimulationRadius', 1e9)
+			pcall(sethiddenProperty, lplr, 'MaximumSimulationRadius', 1e9)
+		end
+	
+		if setSimulationRadius then
+			pcall(setSimulationRadius, 1e9)
+		end
+	
+		if setFflag then
+			pcall(setFflag, 'MinClientSimulationRadius', '1e9')
+			pcall(setFflag, 'MaxClientSimulationRadius', '1e9')
+			pcall(setFflag, 'MinimalSimRadiusBuffer', '1e9')
+		end
+	end
+	
+	local function collectPlayerParts()
+		local playerParts = {}
+	
+		for _, player in playersService:GetPlayers() do
+			local character = player.Character
+	
+			if character then
+				for _, descendant in character:GetDescendants() do
+					if descendant:IsA('BasePart') then
+						playerParts[descendant] = true
+					end
+				end
+			end
+		end
+	
+		return playerParts
+	end
+	
+	local function getParts()
+		if partCache and (os.clock() - partCacheAt) < 1 then
+			return partCache, partMembers
+		end
+	
+		local playerParts = collectPlayerParts()
+		local parts, seen, members = {}, {}, {}
+	
+		for _, v in workspace:GetDescendants() do
+			if v:IsA('BasePart') and not v.Anchored and not playerParts[v] then
+				local root = v.AssemblyRootPart
+	
+				if root then
+					if not seen[root] then
+						seen[root] = true
+						members[root] = {}
+						table.insert(parts, root)
+					end
+	
+					table.insert(members[root], v)
+				end
+			end
+		end
+	
+		partCache = parts
+		partMembers = members
+		partCacheAt = os.clock()
+	
+		return parts, members
+	end
+	
+	local function pushTowards(part, position, speed)
+		local offset = position - part.Position
+	
+		if offset.Magnitude < 1e-3 then
+			offset = Vector3.new(0, 1, 0)
+		end
+	
+		part.AssemblyLinearVelocity = offset.Unit * speed
+	end
+	
+	local function saveVelocity(part)
+		if pushed[part] == nil then
+			pushed[part] = part.AssemblyLinearVelocity
+		end
+	end
+	
+	local function setCollision(members)
+		for _, member in members do
+			if pushedCollide[member] == nil then
+				pushedCollide[member] = member.CanCollide
+			end
+	
+			member.CanCollide = false
+		end
+	end
+	
+	local function restoreVelocities()
+		for part, velocity in pushed do
+			if part.Parent then
+				part.AssemblyLinearVelocity = velocity
+			end
+		end
+	
+		for part, collide in pushedCollide do
+			if part.Parent then
+				part.CanCollide = collide
+			end
+		end
+	
+		table.clear(pushed)
+		table.clear(pushedCollide)
+		partCache = nil
+		partMembers = nil
+	end
+	
+	local function runControl()
+		local position = getTargetPosition()
+	
+		if not position then
+			return false
+		end
+	
+		local speed = Speed.Value
+		local noCollide = NoCollide.Enabled
+		local parts, members = getParts()
+		local pushedCount = 0
+	
+		for _, part in parts do
+			if isNetworkOwned(part) then
+				saveVelocity(part)
+				pushTowards(part, position, speed)
+	
+				if noCollide then
+					setCollision(members[part])
+				end
+	
+				pushedCount = pushedCount + 1
+			end
+		end
+	
+		if pushedCount == 0 then
+			return false
+		end
+	
+		return true
+	end
+	
+	NetworkOwnershipDebugger = vape.Categories.Render:CreateModule({
+		Name = 'NetworkOwnershipDebugger',
+		Function = function(callback)
+			local physicsSettings = settings():GetService('PhysicsSettings')
+	
+			physicsSettings.AreOwnersShown = callback and true or false
+	
+			if not callback then
+				looping = false
+				restoreVelocities()
+			end
+		end,
+		Tooltip = 'Shows the network owner of every part in the world.'
+	})
+	Target = NetworkOwnershipDebugger:CreateDropdown({
+		Name = 'Target',
+		List = {'Player', 'Vector3'},
+		Function = function(val)
+			Position.Object.Visible = val == 'Vector3'
+			TargetName.Object.Visible = val == 'Player'
+		end
+	})
+	Position = NetworkOwnershipDebugger:CreateTextBox({
+		Name = 'Position',
+		Function = function()
+			if parseVector3(Position.Value) == nil then
+				notif('NetworkOwnershipDebugger', 'Invalid Vector3, use x, y, z', 5, 'warning')
+			end
+		end,
+		Default = '0, 0, 0',
+		Placeholder = 'x, y, z',
+		Visible = false
+	})
+	NetworkOwnershipDebugger:CreateButton({
+		Name = 'Use my position',
+		Function = function()
+			local root = entitylib.isAlive and entitylib.character.RootPart
+	
+			if not root then
+				notif('NetworkOwnershipDebugger', 'Character missing.', 5, 'warning')
+				return
+			end
+	
+			local position = root.Position
+			Position:SetValue(math.round(position.X)..', '..math.round(position.Y)..', '..math.round(position.Z))
+		end,
+		Tooltip = 'Fills the Position field with your character position'
+	})
+	TargetName = NetworkOwnershipDebugger:CreateTextBox({
+		Name = 'Player',
+		Function = function()
+			local name = TargetName.Value:gsub('^%s+', ''):gsub('%s+$', '')
+	
+			if name ~= '' and not getTargetPlayer() then
+				notif('NetworkOwnershipDebugger', 'No player named '..name, 5, 'warning')
+			end
+		end,
+		Default = '',
+		Placeholder = 'Empty for yourself',
+		Tooltip = 'Name or display name of the player whose character is used as the target'
+	})
+	Speed = NetworkOwnershipDebugger:CreateSlider({
+		Name = 'Speed',
+		Min = 1,
+		Max = 1000,
+		Default = 100,
+		Decimal = 1
+	})
+	NoCollide = NetworkOwnershipDebugger:CreateToggle({
+		Name = 'No collision',
+		Default = true,
+		Tooltip = 'Turns off collision on every thrown part, restores it when stopped'
+	})
+	NetworkOwnershipDebugger:CreateButton({
+		Name = 'Control Parts',
+		Function = function()
+			if looping then
+				looping = false
+				restoreVelocities()
+				notif('NetworkOwnershipDebugger', 'Stopped controlling parts', 5)
+				return
+			end
+	
+			looping = true
+			notif('NetworkOwnershipDebugger', 'Controlling parts, press again to stop', 5)
+	
+			task.spawn(function()
+				while looping do
+					setMaxSimRadius()
+					pcall(runControl)
+					task.wait()
+				end
+			end)
+		end,
+		Tooltip = 'Velocity throws every unanchored part at the target'
+	})
+	
 end)
 
 run(function()
@@ -6620,10 +7186,10 @@ run(function()
 	Spotify:CreateFont({
 		Name = 'Font',
 		Default = 'Arial',
-		Function = function(val)
-			title.FontFace = val
-			artist.FontFace = val
-			duration.FontFace = val
+		Function = function(value)
+			title.FontFace = value
+			artist.FontFace = value
+			duration.FontFace = value
 		end
 	})
 	
@@ -7700,6 +8266,7 @@ run(function()
 	Anchor.CanTouch = false
 	Anchor.Transparency = 1
 	Anchor.Size = Vector3.new(1, 1, 1)
+	Anchor.Parent = Folder
 	local anchorParented = false
 	local oldphys, oldsend
 	local boxes = {}
@@ -7770,7 +8337,7 @@ run(function()
 					boxes[partName] = box
 				end
 	
-				box.CFrame = part.CFrame - Anchor.CFrame
+				box.CFrame = part.CFrame
 			end
 		end
 	end
@@ -9640,6 +10207,7 @@ run(function()
 	ShowSeconds = Clock:CreateToggle({
 		Name = 'Show seconds'
 	})
+	
 	label = Instance.new('TextLabel')
 	label.Size = UDim2.new(0, 100, 0, 41)
 	label.BackgroundTransparency = 0.6

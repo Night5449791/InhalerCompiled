@@ -218,16 +218,16 @@ run(function()
 	
 					for _, ent in entitylib.List do
 						if not FlingAura.Enabled then break end
+						if not ent.Targetable or not ent.RootPart then continue end
+						if (ent.RootPart.Position - origin).Magnitude > reach then continue end
 	
 						local root = ent.RootPart
-						if ent.Targetable and root and (root.Position - origin).Magnitude <= reach then
-							pcall(function()
-								if setOwner then setOwner:FireServer(root, gameCamera.CFrame) end
-								local power = speed.Value * 1e5
-								root.AssemblyLinearVelocity = Vector3.new(power, power, power)
-								root.AssemblyAngularVelocity = Vector3.new(power, power, power)
-							end)
-						end
+						pcall(function()
+							if setOwner then setOwner:FireServer(root, gameCamera.CFrame) end
+							local power = speed.Value * 1e5
+							root.AssemblyLinearVelocity = Vector3.new(power, power, power)
+							root.AssemblyAngularVelocity = Vector3.new(power, power, power)
+						end)
 					end
 	
 					task.wait(0.1)

@@ -159,6 +159,8 @@ run(function()
 		return entity.Character and entity.Character:FindFirstChild('HumanoidRootPart')
 	end
 	
+	-- A single big CFrame jump gets rolled back, but nudging the root a few studs each frame
+	-- stays inside the server's replication tolerance and accumulates into a real lift.
 	PlayerFling = vape.Categories.Blatant:CreateModule({
 		Name = 'Player Fling',
 		Function = function(callback)
