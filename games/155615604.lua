@@ -5164,7 +5164,22 @@ run(function()
 	
 		if myHumanoid.SeatPart ~= seat then return end
 	
+		local track
 		pcall(function()
+			local animation = Instance.new('Animation')
+			animation.AnimationId = 'rbxassetid://148840371'
+			track = myHumanoid:LoadAnimation(animation)
+			track.Looped = true
+			track:Play()
+		end)
+	
+		task.wait(0.19)
+	
+		pcall(function()
+			if track then
+				track:Stop()
+			end
+	
 			myHumanoid.Health = 0
 			myCharacter:BreakJoints()
 		end)
