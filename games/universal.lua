@@ -10101,6 +10101,7 @@ run(function()
 	
 		if Glass.Enabled then
 			part.Material = Enum.Material.Glass
+			part.Transparency = 0.011
 			part.Reflectance = 1
 		end
 	end
@@ -10197,7 +10198,7 @@ run(function()
 			if Glass.Enabled then
 				pcall(function()
 					obj.Material = Enum.Material.Glass
-					obj.Transparency = 0.05
+					obj.Transparency = 0.011
 					obj.Reflectance = 1
 				end)
 			end
