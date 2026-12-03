@@ -4988,129 +4988,51 @@ run(function()
 	local List
 	local Movement
 	local ViewTarget
-	local seats = {}
-	local spawners = {}
-	local teamButtons = {}
-	local candidateList = {}
-	local candidateTime = 0
 	local didClick = {}
 	local lastFling = {}
 	local tempList = setmetatable({}, {
 		__mode = 'k'
 	})
-	local seatsDirty = false
-	
-	local function refreshSeats()
-		table.clear(seats)
-		for _, seat in workspace.CarContainer:QueryDescendants('VehicleSeat') do
-			table.insert(seats, seat)
-		end
-	
-		seatsDirty = false
-	end
-	
-	local function getSpawners()
-		if next(spawners) then
-			return spawners
-		end
-	
-		for _, button in workspace.Prison_ITEMS.buttons:GetChildren() do
-			if button.Name == 'Car Spawner' then
-				local part = button['Car Spawner']
-				if part then
-					table.insert(spawners, part)
-				end
-			end
-		end
-	
-		return spawners
-	end
-	
-	local function sortTeams(a, b)
-		return (a.Name == 'Inmates' and 1 or 2) < (b.Name == 'Inmates' and 1 or 2)
-	end
-	
-	local function getTeamButtons()
-		if next(teamButtons) then
-			if teamButtons[1].Parent then
-				return teamButtons
-			end
-	
-			table.clear(teamButtons)
-		end
-	
-		local gui = lplr.PlayerGui:FindFirstChild('TeamsFrame', true)
-		if gui then
-			for _, holder in gui:GetChildren() do
-				table.insert(teamButtons, holder)
-			end
-	
-			table.sort(teamButtons, sortTeams)
-		end
-	
-		return teamButtons
-	end
-	
-	local function interact(spawner)
-		replicatedStorage.Remotes.InteractWithItem:InvokeServer(spawner)
-	end
-	
-	local function sortFling(a, b)
-		return (lastFling[a.Player.Name] or 0) < (lastFling[b.Player.Name] or 0)
-	end
+	local carKickTime = 0
 	
 	local function getTarget(seat, now)
 		local cached = tempList[seat]
 		if cached then
 			local humanoid = cached.Humanoid
-			if cached.Health > 0 and humanoid:GetState() ~= Enum.HumanoidStateType.Dead and cached.RootPart:IsDescendantOf(workspace) and not (humanoid.Sit and humanoid.SeatPart and humanoid.SeatPart.Anchored) then
+			if cached.Health > 0 and humanoid:GetState() ~= Enum.HumanoidStateType.Dead and cached.RootPart:IsDescendantOf(workspace) and not (humanoid.Sit and humanoid.SeatPart and humanoid.SeatPart.Anchored) and (now - (lastFling[cached.Player.Name] or 0)) < 0.75 then
 				return cached
 			end
+	
 			tempList[seat] = nil
 		end
 	
 		if not entitylib.isAlive then return end
 	
-		if candidateTime ~= now then
-			candidateTime = now
-			table.clear(candidateList)
+		local individual = Mode.Value ~= 'All'
+		local enabled = List.ListEnabled
+		local target
 	
-			local individual = Mode.Value ~= 'All'
-			local enabled = List.ListEnabled
-			for _, entity in entitylib.List do
-				if entity.Health <= 0 then continue end
-				if isFriend(entity.Player) then continue end
-				if not select(2, whitelist:get(entity.Player)) then continue end
-				if entity.Player.Team == teams.Neutral then continue end
-				if individual and not table.find(enabled, entity.Player.Name) then continue end
-				local humanoid = entity.Humanoid
-				if humanoid.Sit and humanoid.SeatPart and humanoid.SeatPart.Anchored then continue end
-				if not entity.RootPart:IsDescendantOf(workspace) then continue end
-				if (now - entity.SpawnTime) <= 2 then continue end
-				table.insert(candidateList, entity)
-			end
-	
-			if #candidateList > 1 then
-				table.sort(candidateList, sortFling)
+		for _, entity in entitylib.List do
+			if entity.Health <= 0 then continue end
+			if isFriend(entity.Player) then continue end
+			if not select(2, whitelist:get(entity.Player)) then continue end
+			if entity.Player.Team == teams.Neutral then continue end
+			if individual and not table.find(enabled, entity.Player.Name) then continue end
+			local humanoid = entity.Humanoid
+			if humanoid.Sit and humanoid.SeatPart and humanoid.SeatPart.Anchored then continue end
+			if not entity.RootPart:IsDescendantOf(workspace) then continue end
+			if (now - entity.SpawnTime) <= 2 then continue end
+			if not target or (lastFling[entity.Player.Name] or 0) < (lastFling[target.Player.Name] or 0) then
+				target = entity
 			end
 		end
 	
-		local target = candidateList[1]
 		if not target then return end
 	
-		table.remove(candidateList, 1)
 		lastFling[target.Player.Name] = now
 		tempList[seat] = target
 		notif('FlingExploit', 'Attempted fling: '..target.Player.Name, 5)
 		return target
-	end
-	
-	local function clearEntity(entity)
-		for seat, target in tempList do
-			if target == entity then
-				tempList[seat] = nil
-			end
-		end
 	end
 	
 	local function setMaxSimRadius()
@@ -5134,30 +5056,83 @@ run(function()
 		end
 	end
 	
-	-- isnetworkowner only reports ownership inside the simulation radius, so
-	-- setMaxSimRadius has to run first
-	local function isNetworkOwned(part)
-		local isnetowner = getgenv().isnetworkowner
-		if typeof(isnetowner) ~= 'function' then return true end
-	
-		local success, owned = pcall(isnetowner, part)
-		return success and owned
-	end
-	
-	local function clearPlayer(plr)
-		lastFling[plr.Name] = nil
-		for seat, target in tempList do
-			if target.Player == plr then
-				tempList[seat] = nil
-			end
-		end
-	end
-	
 	local function restoreCamera()
 		if entitylib.isAlive then
 			gameCamera.CameraSubject = entitylib.character.Humanoid
 			gameCamera.CameraType = Enum.CameraType.Custom
 		end
+	end
+	
+	local function driveCars(now, dt, dir, locked)
+		if not entitylib.isAlive then return dir end
+	
+		local root = entitylib.character.RootPart
+		local rootPos = root.Position
+		local didMove
+	
+		for _, button in workspace.Prison_ITEMS.buttons:GetChildren() do
+			if button.Name == 'Car Spawner' then
+				local spawner = button['Car Spawner']
+				local offset = spawner.Position - rootPos
+				local mag = offset.Magnitude
+	
+				if mag < 15 and (didClick[button] or 0) < now then
+					didClick[button] = now + 0.2
+					task.spawn(function()
+						replicatedStorage.Remotes.InteractWithItem:InvokeServer(spawner)
+					end)
+				end
+	
+				if mag < 50 and spawner.BrickColor == BrickColor.new('Cyan') and not didMove then
+					dir = math.clamp(dir + (math.clamp(offset.X, -1, 1) * dt * 24), -12, 14)
+					didMove = true
+				end
+			end
+		end
+	
+		if not didMove then
+			dir = math.clamp(dir + (math.clamp(-dir, -1, 1) * dt * 24), -12, 14)
+		end
+	
+		if Movement.Enabled and not locked then
+			root.CFrame = CFrame.new(610 + dir, 98, 2494)
+			root.AssemblyLinearVelocity = Vector3.new(24, 0, 0)
+		end
+	
+		return dir
+	end
+	
+	local function clearPlayer(plr)
+		lastFling[plr.Name] = nil
+	
+		for seat, target in tempList do
+			if target.Player == plr then
+				tempList[seat] = nil
+			end
+		end
+	
+		if table.find(List.List, plr.Name) then
+			List:ChangeValue(plr.Name)
+		end
+	end
+	
+	local function pickTarget(now)
+		local individual = Mode.Value ~= 'All'
+		local enabled = List.ListEnabled
+	
+		for _, entity in entitylib.List do
+			if entity.Health <= 0 then continue end
+			if isFriend(entity.Player) then continue end
+			if not select(2, whitelist:get(entity.Player)) then continue end
+			if entity.Player.Team == teams.Neutral then continue end
+			if individual and not table.find(enabled, entity.Player.Name) then continue end
+			if not entity.RootPart:IsDescendantOf(workspace) then continue end
+			if (now - entity.SpawnTime) <= 2 then continue end
+			if (now - (lastFling[entity.Player.Name] or 0)) <= 5 then continue end
+			return entity
+		end
+	
+		return nil
 	end
 	
 	local function carKick(player)
@@ -5187,27 +5162,27 @@ run(function()
 	
 		if not seat then return end
 	
-		local myCharacter = lplr.Character
-		local myHumanoid = myCharacter and myCharacter:FindFirstChildOfClass('Humanoid')
-		local myRoot = myCharacter and myCharacter:FindFirstChild('HumanoidRootPart')
-		if not myHumanoid or not myRoot or myHumanoid.Health <= 0 then return end
+		local localCharacter = lplr.Character
+		local localHumanoid = localCharacter and localCharacter:FindFirstChildOfClass('Humanoid')
+		local localRoot = localCharacter and localCharacter:FindFirstChild('HumanoidRootPart')
+		if not localHumanoid or not localRoot or localHumanoid.Health <= 0 then return end
 	
 		local elapsed = os.clock()
-		while FlingExploit.Enabled and lplr.Character == myCharacter and myHumanoid.Health > 0 and myHumanoid.SeatPart ~= seat and os.clock() - elapsed < 3.2 do
+		while FlingExploit.Enabled and lplr.Character == localCharacter and localHumanoid.Health > 0 and localHumanoid.SeatPart ~= seat and os.clock() - elapsed < 3.2 do
 			pcall(function()
-				myRoot.CFrame = seat.CFrame * CFrame.new(0, 2, 0)
-				seat:Sit(myHumanoid)
+				localRoot.CFrame = seat.CFrame * CFrame.new(0, 2, 0)
+				seat:Sit(localHumanoid)
 			end)
 			task.wait()
 		end
 	
-		if myHumanoid.SeatPart ~= seat then return end
+		if localHumanoid.SeatPart ~= seat then return end
 	
 		local track
 		pcall(function()
 			local animation = Instance.new('Animation')
 			animation.AnimationId = 'rbxassetid://148840371'
-			track = myHumanoid:LoadAnimation(animation)
+			track = localHumanoid:LoadAnimation(animation)
 			track.Looped = true
 			track:Play()
 		end)
@@ -5219,13 +5194,24 @@ run(function()
 				track:Stop()
 			end
 	
-			myHumanoid.Health = 0
-			myCharacter:BreakJoints()
+			localHumanoid.Health = 0
+			localCharacter:BreakJoints()
 		end)
 	end
 	
-	local function forceKick(target, now)
-		local car
+	local function isNetworkOwned(part)
+		local isnetowner = getgenv().isnetworkowner
+		if typeof(isnetowner) ~= 'function' then return true end
+	
+		local success, owned = pcall(isnetowner, part)
+		return success and owned
+	end
+	
+	local function forceKick(entity)
+		local player = entity.Player
+		if not player or not player.Parent then return end
+	
+		local now = os.clock()
 		local body
 		local seat
 	
@@ -5235,25 +5221,28 @@ run(function()
 				seat = body and body:FindFirstChild('VehicleSeat')
 	
 				if seat then
-					car = item
 					break
 				end
 			end
 		end
 	
-		if not car then
+		if not seat then
 			local children = workspace.Prison_ITEMS.buttons:GetChildren()
 			local first = children[4] and children[4]:FindFirstChild('Car Spawner')
 			local second = children[5] and children[5]:FindFirstChild('Car Spawner')
 	
 			if first and (didClick[first] or 0) < now then
 				didClick[first] = now + 0.2
-				task.spawn(interact, first)
+				task.spawn(function()
+					replicatedStorage.Remotes.InteractWithItem:InvokeServer(first)
+				end)
 			end
 	
 			if second and (didClick[second] or 0) < now then
 				didClick[second] = now + 0.2
-				task.spawn(interact, second)
+				task.spawn(function()
+					replicatedStorage.Remotes.InteractWithItem:InvokeServer(second)
+				end)
 			end
 	
 			return
@@ -5261,24 +5250,29 @@ run(function()
 	
 		if not isNetworkOwned(seat) then return end
 	
-		local character = target.Player.Character
-		local humanoid = character and character:FindFirstChildOfClass('Humanoid')
-		local head = character and character:FindFirstChild('Head')
-		local rootPart = humanoid and (humanoid.RootPart or (character and character:FindFirstChild('HumanoidRootPart')))
-		if not head or not rootPart then return end
+		local targetCharacter = player.Character
+		local targetHumanoid = targetCharacter and targetCharacter:FindFirstChildOfClass('Humanoid')
+		local targetHead = targetCharacter and targetCharacter:FindFirstChild('Head')
+		local targetRoot = targetHumanoid and (targetHumanoid.RootPart or (targetCharacter and targetCharacter:FindFirstChild('HumanoidRootPart')))
+		if not targetHead or not targetRoot then return end
 	
 		local sethidden = getgenv().sethiddenproperty
 		local instanceHandle = getgenv().InstanceHandle
 	
+		if targetHumanoid.SeatPart and (now - carKickTime) > 3 then
+			carKickTime = now
+			task.spawn(carKick, player)
+		end
+	
 		if typeof(sethidden) == 'function' then
-			pcall(sethidden, seat, 'PhysicsRepRootPart', rootPart)
+			pcall(sethidden, seat, 'PhysicsRepRootPart', targetRoot)
 	
 			if typeof(instanceHandle) == 'table' then
-				pcall(sethidden, seat, 'PhysicsRepRootRef', instanceHandle.new(rootPart))
+				pcall(sethidden, seat, 'PhysicsRepRootRef', instanceHandle.new(targetRoot))
 			end
 		end
 	
-		seat.CFrame = head.CFrame * CFrame.new(0, -1.5, 0.5)
+		seat.CFrame = targetHead.CFrame * CFrame.new(0, -1.5, 0.5)
 	
 		local velocity = Vector3.new(10000, 10000, 10000)
 		for _, part in body:GetDescendants() do
@@ -5293,48 +5287,38 @@ run(function()
 		Function = function(callback)
 			if callback then
 				local dir = 0
-				local antiFling = vape.Modules and vape.Modules.AntiFling
-	
-				if antiFling and not antiFling.Enabled then
-					antiFling:Toggle()
-				end
-	
 				local teamTimer = 0
-				local targetTimer = 0
-				local carKickTime = 0
+				local kickTimer = 0
+				local kickRunning = false
 				local viewing = false
 	
-				refreshSeats()
-				FlingExploit:Clean(workspace.CarContainer.DescendantAdded:Connect(function(obj)
-					if obj:IsA('VehicleSeat') then
-						seatsDirty = true
-					end
-				end))
-				FlingExploit:Clean(workspace.CarContainer.DescendantRemoving:Connect(function(obj)
-					if obj:IsA('VehicleSeat') then
-						seatsDirty = true
-					end
-				end))
-				FlingExploit:Clean(entitylib.Events.EntityRemoved:Connect(clearEntity))
+				if vape.Modules.AntiFling and not vape.Modules.AntiFling.Enabled then
+					vape.Modules.AntiFling:Toggle()
+				end
+	
 				FlingExploit:Clean(restoreCamera)
 				FlingExploit:Clean(runService.PostSimulation:Connect(setMaxSimRadius))
 	
 				FlingExploit:Clean(runService.Heartbeat:Connect(function(dt)
 					local now = os.clock()
 	
-					if seatsDirty then
-						refreshSeats()
-					end
-	
 					if lplr.Team == teams.Neutral then
 						if (now - teamTimer) > 0.25 then
 							teamTimer = now
+							local frame = lplr.PlayerGui:FindFirstChild('TeamsFrame', true)
 	
-							for _, holder in getTeamButtons() do
-								local button = holder.Button
-								if button.AutoButtonColor then
-									firesignal(button.MouseButton1Click)
-									break
+							if frame then
+								local buttons = frame:GetChildren()
+								table.sort(buttons, function(a, b)
+									return (a.Name == 'Inmates' and 1 or 2) < (b.Name == 'Inmates' and 1 or 2)
+								end)
+	
+								for _, holder in buttons do
+									local button = holder:FindFirstChild('Button')
+									if button and button.AutoButtonColor then
+										firesignal(button.MouseButton1Click)
+										break
+									end
 								end
 							end
 						end
@@ -5350,109 +5334,77 @@ run(function()
 						return
 					end
 	
-					local root = entitylib.character.RootPart
-					local rootPos = root.Position
-					local didMove
+					dir = driveCars(now, dt, dir, kickRunning)
 	
-					for _, spawner in getSpawners() do
-						local offset = spawner.Position - rootPos
-						local mag = offset.Magnitude
+					if KickMode.Value == 'Forcekick' then
+						if not kickRunning and (now - kickTimer) > 2 then
+							local entity = pickTarget(now)
+							if entity then
+								kickTimer = now
+								kickRunning = true
+								lastFling[entity.Player.Name] = now
 	
-						if mag < 15 and (didClick[spawner] or 0) < now then
-							didClick[spawner] = now + 0.2
-							seatsDirty = true
-							task.spawn(interact, spawner)
+								task.spawn(function()
+									pcall(forceKick, entity)
+									kickRunning = false
+								end)
+							end
 						end
 	
-						if mag < 50 and spawner.BrickColor == BrickColor.new('Cyan') and not didMove then
-							dir = math.clamp(dir + (math.clamp(offset.X, -1, 1) * dt * 24), -12, 14)
-							didMove = true
-						end
+						return
 					end
 	
-					if not didMove then
-						dir = math.clamp(dir + (math.clamp(-dir, -1, 1) * dt * 24), -12, 14)
-					end
-	
-					if Movement.Enabled then
-						root.CFrame = CFrame.new(610 + dir, 98, 2494)
-						root.AssemblyLinearVelocity = Vector3.new(24, 0, 0)
-					end
-	
-					local owned, flung, flungHumanoid
 					local sethidden = getgenv().sethiddenproperty
 					local instanceHandle = getgenv().InstanceHandle
-					local hasHandle = typeof(sethidden) == 'function' and typeof(instanceHandle) == 'table' and typeof(instanceHandle.new) == 'function'
-					setMaxSimRadius()
+					local viewed
 	
-					for _, seat in seats do
-						if not isNetworkOwned(seat) then continue end
-	
-						owned = true
+					for _, seat in workspace.CarContainer:QueryDescendants('VehicleSeat') do
+						if typeof(isnetworkowner) == 'function' and not isnetworkowner(seat) then continue end
 	
 						local target = getTarget(seat, now)
 						if not target then continue end
-	
-						if not playersService:FindFirstChild(target.Player.Name) then
-							tempList[seat] = nil
-							continue
-						end
-	
-						flung = true
-						flungHumanoid = target.Humanoid
-	
-						if KickMode.Value == 'Forcekick' then
-							if flungHumanoid.SeatPart and (now - carKickTime) > 3 then
-								carKickTime = now
-								task.spawn(carKick, target)
-							end
-	
-							forceKick(target, now)
-							break
-						end
 	
 						local rootPart = target.RootPart
 						seat.AssemblyLinearVelocity = Vector3.new(10000, 10000, 0)
 						seat.CFrame = CFrame.new(rootPart.Position) * CFrame.new(-2, 0, -12)
 						rootPart.AssemblyLinearVelocity = Vector3.zero
 	
-						if hasHandle then
+						if typeof(sethidden) == 'function' then
 							pcall(sethidden, seat, 'PhysicsRepRootPart', rootPart)
-							pcall(sethidden, seat, 'PhysicsRepRootRef', instanceHandle.new(rootPart))
+	
+							if typeof(instanceHandle) == 'table' then
+								pcall(sethidden, seat, 'PhysicsRepRootRef', instanceHandle.new(rootPart))
+							end
 						end
 	
 						local wheels = seat.Parent.Parent:FindFirstChild('Wheels')
 						if wheels then
 							wheels:Destroy()
 						end
+	
+						viewed = target.Humanoid
 					end
 	
-					if ViewTarget.Enabled and flungHumanoid then
-						gameCamera.CameraSubject = flungHumanoid
+					if ViewTarget.Enabled and viewed then
+						gameCamera.CameraSubject = viewed
 						viewing = true
 					elseif viewing then
 						viewing = false
 						restoreCamera()
 					end
-	
-					if not flung and next(seats) and (now - targetTimer) > 5 then
-						targetTimer = now
-						notif('FlingExploit', owned and 'No flingable target found.' or 'Vehicle seat is not network owned.', 5, 'warning')
-					end
 				end))
 			else
 				table.clear(tempList)
-				table.clear(teamButtons)
 				restoreCamera()
 			end
 		end,
-		Tooltip = 'aesthetical, just remove collisions on vehicles please, this is the worst.'
+		Tooltip = 'aesthetical cries'
 	})
 	Mode = FlingExploit:CreateDropdown({
 		Name = 'Mode',
 		List = {'All', 'Individual'},
-		Function = function(value)
-			List.Object.Visible = value ~= 'All'
+		Function = function(val)
+			List.Object.Visible = val ~= 'All'
 		end
 	})
 	KickMode = FlingExploit:CreateDropdown({
@@ -5468,8 +5420,7 @@ run(function()
 	})
 	Movement = FlingExploit:CreateToggle({
 		Name = 'Movement',
-		Default = true,
-		Tooltip = 'Drives a car around the prison while flinging.'
+		Default = true
 	})
 	ViewTarget = FlingExploit:CreateToggle({
 		Name = 'ViewTarget',
@@ -5480,7 +5431,7 @@ run(function()
 		end,
 		Tooltip = 'Automatically view the target being flung.'
 	})
-	vape:Clean(playersService.PlayerRemoving:Connect(clearPlayer))
+	FlingExploit:Clean(playersService.PlayerRemoving:Connect(clearPlayer))
 	
 end)
 
@@ -6244,6 +6195,177 @@ run(function()
 		Function = function(hue, sat, val)
 			if indi then
 				indi.TextColor3 = Color3.fromHSV(hue, sat, val)
+			end
+		end
+	})
+	
+end)
+
+run(function()
+	local GameTheme
+	local Mode
+	local SnowMap
+	local originals = setmetatable({}, {
+		__mode = 'k'
+	})
+	local created = {}
+	local Modes = {
+		Winter = function()
+			local part = Instance.new('Part')
+			part.Anchored = true
+			part.CanCollide = false
+			part.CanQuery = false
+			part.CastShadow = false
+			part.Size = Vector3.one * 200
+			part.Transparency = 1
+			part.Parent = workspace
+			local particleemitter = Instance.new('ParticleEmitter')
+			particleemitter.Acceleration = Vector3.new(0, -4, 0)
+			particleemitter.EmissionDirection = Enum.NormalId.Bottom
+			particleemitter.LightEmission = 1
+			particleemitter.LightInfluence = 1
+			particleemitter.Rate = 400
+			particleemitter.RotSpeed = NumberRange.new(6, 12)
+			particleemitter.Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.75, 0.3),
+				NumberSequenceKeypoint.new(1, 0.75, 0.3)
+			})
+			particleemitter.Parent = part
+	
+			local oldSettings = {lightingService.Ambient, lightingService.EnvironmentDiffuseScale, lightingService.EnvironmentSpecularScale, lightingService.FogEnd}
+			lightingService.Ambient = Color3.fromRGB(0, 242, 255)
+			lightingService.EnvironmentDiffuseScale = 0
+			lightingService.EnvironmentSpecularScale = 0
+			lightingService.FogEnd = 900
+	
+			GameTheme:Clean(part)
+			GameTheme:Clean(runService.RenderStepped:Connect(function()
+				if entitylib.isAlive then
+					part.CFrame = CFrame.new(entitylib.character.RootPart.Position)
+				end
+			end))
+	
+			GameTheme:Clean(function()
+				lightingService.Ambient = oldSettings[1]
+				lightingService.EnvironmentDiffuseScale = oldSettings[2]
+				lightingService.EnvironmentSpecularScale = oldSettings[3]
+				lightingService.FogEnd = oldSettings[4]
+			end)
+		end
+	}
+	
+	local function addBulbs(host, colors)
+		for index = 1, 4 do
+			local color = colors[index]
+			local bulb = Instance.new('Part')
+			bulb.Name = 'Bulb'
+			bulb.Material = Enum.Material.Neon
+			bulb.Size = Vector3.new(0.75, 0.75, 0.75)
+			bulb.Color = color
+			bulb.CanCollide = false
+			bulb.CanQuery = false
+			bulb.CFrame = host.CFrame * CFrame.new(math.cos(index * math.pi / 2) * 5, index % 2 == 0 and 2 or -2, math.sin(index * math.pi / 2) * 5)
+	
+			local light = Instance.new('PointLight')
+			light.Brightness = 1
+			light.Range = 7
+			light.Color = color
+			light.Parent = bulb
+	
+			bulb.Parent = host
+			table.insert(created, bulb)
+		end
+	end
+	
+	local function applySnowMap()
+		local snowGreen = Color3.fromRGB(175, 200, 185)
+		local snowWhite = Color3.fromRGB(245, 245, 255)
+		local colors = {
+			Color3.fromRGB(65, 150, 255),
+			Color3.fromRGB(255, 245, 220),
+			Color3.fromRGB(255, 65, 65),
+			Color3.fromRGB(65, 255, 120)
+		}
+	
+		for _, part in workspace:QueryDescendants('BasePart') do
+			if part.Material ~= Enum.Material.Plastic and part.Material ~= Enum.Material.Snow then
+				local color = part.Color
+				originals[part] = {
+					Color = color,
+					Material = part.Material
+				}
+	
+				part.Material = Enum.Material.Snow
+				part.Color = color.G > color.R and color.G > color.B and snowGreen or snowWhite
+			end
+		end
+	
+		for _, container in {workspace:FindFirstChild('Tree'), workspace:FindFirstChild('TreeFolder')} do
+			if container then
+				for _, tree in container:GetChildren() do
+					if tree:IsA('Model') then
+						local host = tree:FindFirstChild('Part') or tree:FindFirstChild('leaf')
+						if host and host:IsA('BasePart') then
+							addBulbs(host, colors)
+						end
+					end
+				end
+			end
+		end
+	end
+	
+	local function restoreSnowMap()
+		for part, data in originals do
+			if part.Parent then
+				part.Color = data.Color
+				part.Material = data.Material
+			end
+		end
+	
+		table.clear(originals)
+	
+		for _, bulb in created do
+			bulb:Destroy()
+		end
+	
+		table.clear(created)
+	end
+	
+	GameTheme = vape.Legit:CreateModule({
+		Name = 'GameTheme',
+		Function = function(callback)
+			if callback then
+				Modes[Mode.Value]()
+	
+				if SnowMap.Enabled then
+					applySnowMap()
+					GameTheme:Clean(restoreSnowMap)
+				end
+			end
+		end,
+		Tooltip = 'funny'
+	})
+	Mode = GameTheme:CreateDropdown({
+		Name = 'Mode',
+		List = {'Winter'},
+		Function = function()
+			if SnowMap then
+				SnowMap.Object.Visible = Mode.Value == 'Winter'
+			end
+	
+			if GameTheme.Enabled then
+				GameTheme:Toggle()
+				GameTheme:Toggle()
+			end
+		end
+	})
+	SnowMap = GameTheme:CreateToggle({
+		Name = 'Snow Map',
+		Visible = Mode.Value == 'Winter',
+		Function = function()
+			if GameTheme.Enabled then
+				GameTheme:Toggle()
+				GameTheme:Toggle()
 			end
 		end
 	})
