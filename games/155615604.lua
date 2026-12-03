@@ -6211,6 +6211,24 @@ run(function()
 		__mode = 'k'
 	})
 	local created = {}
+	local snowRoots = {
+		Tree = true,
+		TreeFolder = true,
+		Prison_Trees = true,
+		Prison_road = true,
+		City_buildings = true,
+		Town_stores = true
+	}
+	local snowNames = {
+		leaf = true,
+		trunk = true,
+		Wedge = true,
+		Floor = true,
+		['Smooth Block Model'] = true,
+		Grass = true,
+		Ground = true,
+		Wood = true
+	}
 	local Modes = {
 		Winter = function()
 			local part = Instance.new('Part')
@@ -6291,18 +6309,26 @@ run(function()
 	
 		for _, part in workspace:QueryDescendants('BasePart') do
 			if part.Material ~= Enum.Material.Plastic and part.Material ~= Enum.Material.Snow then
-				local color = part.Color
-				originals[part] = {
-					Color = color,
-					Material = part.Material
-				}
+				local node = part
+				while node.Parent and node.Parent ~= workspace do
+					node = node.Parent
+				end
 	
-				part.Material = Enum.Material.Snow
-				part.Color = color.G > color.R and color.G > color.B and snowGreen or snowWhite
+				local root = node.Name
+				if snowRoots[root] and (snowNames[part.Name] or (part.Name == 'Part' and (root == 'Tree' or root == 'TreeFolder' or root == 'Prison_Trees'))) then
+					local color = part.Color
+					originals[part] = {
+						Color = color,
+						Material = part.Material
+					}
+	
+					part.Material = Enum.Material.Snow
+					part.Color = color.G > color.R and color.G > color.B and snowGreen or snowWhite
+				end
 			end
 		end
 	
-		for _, container in {workspace:FindFirstChild('Tree'), workspace:FindFirstChild('TreeFolder')} do
+		for _, container in {workspace.Tree, workspace.TreeFolder, workspace.Prison_Trees} do
 			if container then
 				for _, tree in container:GetChildren() do
 					if tree:IsA('Model') then
