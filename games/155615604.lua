@@ -5211,75 +5211,143 @@ run(function()
 		local player = entity.Player
 		if not player or not player.Parent then return end
 	
-		local now = os.clock()
-		local body
-		local seat
+		local cars = workspace.CarContainer
+		local items = workspace.Prison_ITEMS
+		local buttons = items and items:FindFirstChild('buttons')
+		if not cars or not buttons then return end
 	
-		for _, item in workspace.CarContainer:GetChildren() do
-			if item.Name == 'Squad' then
-				body = item:FindFirstChild('Body')
-				seat = body and body:FindFirstChild('VehicleSeat')
+		local myTeam = lplr.Team
+		if myTeam and myTeam.Name == 'Criminals' then
+			pcall(function()
+				replicatedStorage.Remotes.RequestTeamChange:InvokeServer(teams.Neutral, 1)
+			end)
+		end
 	
-				if seat then
+		local started = os.clock()
+		while FlingExploit.Enabled and os.clock() - started < 5 and (not lplr.Team or lplr.Team.Name == 'Neutral' or lplr.Team.Name == 'Criminals') do
+			pcall(function()
+				replicatedStorage.Remotes.RequestTeamChange:InvokeServer(teams.Guards, 1)
+			end)
+			task.wait()
+			pcall(function()
+				replicatedStorage.Remotes.RequestTeamChange:InvokeServer(teams.Inmates, 1)
+			end)
+			task.wait()
+		end
+	
+		if not lplr.Team or (lplr.Team.Name ~= 'Inmates' and lplr.Team.Name ~= 'Guards') then return end
+	
+		task.wait(0.7)
+	
+		local blacklist = {}
+		for _, car in cars:GetChildren() do
+			if car.Name == 'Squad' then
+				blacklist[car] = true
+			end
+		end
+	
+		local children = buttons:GetChildren()
+		local first = children[4] and children[4]:FindFirstChild('Car Spawner')
+		local second = children[5] and children[5]:FindFirstChild('Car Spawner')
+		if not first then return end
+	
+		local character = lplr.Character
+		local humanoid = character and character:FindFirstChildOfClass('Humanoid')
+		local root = character and character:FindFirstChild('HumanoidRootPart')
+		if not root then return end
+	
+		local car
+		root.CFrame = first.CFrame
+	
+		started = os.clock()
+		while FlingExploit.Enabled and not car and os.clock() - started < 20 do
+			if not root.Parent or (humanoid and humanoid.Health <= 0) then return end
+	
+			pcall(function()
+				replicatedStorage.Remotes.InteractWithItem:InvokeServer(first)
+	
+				if second then
+					replicatedStorage.Remotes.InteractWithItem:InvokeServer(second)
+				end
+			end)
+	
+			local tween = tweenService:Create(root, TweenInfo.new(0.7), {
+				CFrame = first.CFrame
+			})
+			tween:Play()
+			tween.Completed:Wait()
+			task.wait(0.1)
+	
+			local back = tweenService:Create(root, TweenInfo.new(0.7), {
+				CFrame = CFrame.new(589, 98, 2494)
+			})
+			back:Play()
+			back.Completed:Wait()
+	
+			for _, squad in cars:GetChildren() do
+				if squad.Name == 'Squad' and not blacklist[squad] then
+					car = squad
 					break
 				end
 			end
 		end
 	
-		if not seat then
-			local children = workspace.Prison_ITEMS.buttons:GetChildren()
-			local first = children[4] and children[4]:FindFirstChild('Car Spawner')
-			local second = children[5] and children[5]:FindFirstChild('Car Spawner')
-	
-			if first and (didClick[first] or 0) < now then
-				didClick[first] = now + 0.2
-				task.spawn(function()
-					replicatedStorage.Remotes.InteractWithItem:InvokeServer(first)
-				end)
-			end
-	
-			if second and (didClick[second] or 0) < now then
-				didClick[second] = now + 0.2
-				task.spawn(function()
-					replicatedStorage.Remotes.InteractWithItem:InvokeServer(second)
-				end)
-			end
-	
+		if not car then
+			notif('FlingExploit', 'Could not spawn the squad car.', 5, 'warning')
 			return
 		end
 	
-		if not isNetworkOwned(seat) then return end
+		local body = car:FindFirstChild('Body')
+		local seat = body and body:FindFirstChild('VehicleSeat')
+		if not body or not seat then return end
 	
-		local targetCharacter = player.Character
-		local targetHumanoid = targetCharacter and targetCharacter:FindFirstChildOfClass('Humanoid')
-		local targetHead = targetCharacter and targetCharacter:FindFirstChild('Head')
-		local targetRoot = targetHumanoid and (targetHumanoid.RootPart or (targetCharacter and targetCharacter:FindFirstChild('HumanoidRootPart')))
-		if not targetHead or not targetRoot then return end
+		if entity.Humanoid and entity.Humanoid.SeatPart and (os.clock() - carKickTime) > 3 then
+			carKickTime = os.clock()
+			task.spawn(carKick, player)
+		end
+	
+		setMaxSimRadius()
 	
 		local sethidden = getgenv().sethiddenproperty
 		local instanceHandle = getgenv().InstanceHandle
 	
-		if targetHumanoid.SeatPart and (now - carKickTime) > 3 then
-			carKickTime = now
-			task.spawn(carKick, player)
+		started = os.clock()
+		while FlingExploit.Enabled and not isNetworkOwned(seat) and os.clock() - started < 3 do
+			task.wait()
 		end
 	
-		if typeof(sethidden) == 'function' then
-			pcall(sethidden, seat, 'PhysicsRepRootPart', targetRoot)
-	
-			if typeof(instanceHandle) == 'table' then
-				pcall(sethidden, seat, 'PhysicsRepRootRef', instanceHandle.new(targetRoot))
-			end
-		end
-	
-		seat.CFrame = targetHead.CFrame * CFrame.new(0, -1.5, 0.5)
-	
-		local velocity = Vector3.new(10000, 10000, 10000)
 		for _, part in body:GetDescendants() do
-			if part:IsA('BasePart') then
-				part.AssemblyLinearVelocity = velocity
+			if not FlingExploit.Enabled or not car.Parent or not part.Parent then return end
+			if not part:IsA('BasePart') then continue end
+	
+			local waited = os.clock()
+			while FlingExploit.Enabled and not isNetworkOwned(seat) and os.clock() - waited < 1 do
+				task.wait()
 			end
+	
+			if not isNetworkOwned(seat) then continue end
+	
+			local targetCharacter = player.Character
+			local targetHumanoid = targetCharacter and targetCharacter:FindFirstChildOfClass('Humanoid')
+			local targetHead = targetCharacter and targetCharacter:FindFirstChild('Head')
+			local targetRoot = targetHumanoid and (targetHumanoid.RootPart or (targetCharacter and targetCharacter:FindFirstChild('HumanoidRootPart')))
+			if not targetHead or not targetRoot then return end
+	
+			pcall(function()
+				if typeof(sethidden) == 'function' then
+					sethidden(seat, 'PhysicsRepRootPart', targetRoot)
+	
+					if typeof(instanceHandle) == 'table' then
+						sethidden(seat, 'PhysicsRepRootRef', instanceHandle.new(targetRoot))
+					end
+				end
+	
+				seat.CFrame = targetHead.CFrame * CFrame.new(0, -1.5, 0.5)
+				part.AssemblyLinearVelocity = Vector3.new(10000, 10000, 10000)
+			end)
 		end
+	
+		notif('FlingExploit', 'Force-kicked '..player.Name, 5)
 	end
 	
 	FlingExploit = vape.Categories.World:CreateModule({
@@ -5432,7 +5500,6 @@ run(function()
 		Tooltip = 'Automatically view the target being flung.'
 	})
 	FlingExploit:Clean(playersService.PlayerRemoving:Connect(clearPlayer))
-	
 end)
 
 run(function()
@@ -6212,6 +6279,23 @@ run(function()
 		__mode = 'k'
 	})
 	local created = {}
+	local snowColors = {
+		[0x27462D] = true,
+		[0x287F47] = true,
+		[0x2C651D] = true,
+		[0x3A7D15] = true,
+		[0x4B974B] = true,
+		[0x506D54] = true,
+		[0x5B9A4C] = true,
+		[0x7C9C6B] = true
+	}
+	local bulbColors = {
+		Color3.fromRGB(65, 150, 255),
+		Color3.fromRGB(65, 255, 120),
+		Color3.fromRGB(255, 245, 220),
+		Color3.fromRGB(255, 210, 70),
+		Color3.fromRGB(255, 65, 65)
+	}
 	local Modes = {
 		Winter = function()
 			if SnowParticle.Enabled then
@@ -6236,7 +6320,10 @@ run(function()
 				})
 				particleemitter.Parent = part
 	
-				local oldSettings = {lightingService.Ambient, lightingService.EnvironmentDiffuseScale, lightingService.EnvironmentSpecularScale, lightingService.FogEnd}
+				local oldAmbient = lightingService.Ambient
+				local oldDiffuse = lightingService.EnvironmentDiffuseScale
+				local oldSpecular = lightingService.EnvironmentSpecularScale
+				local oldFogEnd = lightingService.FogEnd
 				lightingService.Ambient = Color3.fromRGB(0, 242, 255)
 				lightingService.EnvironmentDiffuseScale = 0
 				lightingService.EnvironmentSpecularScale = 0
@@ -6245,14 +6332,18 @@ run(function()
 				GameTheme:Clean(part)
 				GameTheme:Clean(runService.RenderStepped:Connect(function()
 					if entitylib.isAlive then
-						part.CFrame = CFrame.new(entitylib.character.RootPart.Position)
+						local character = entitylib.character
+						local rootPart = character and character.RootPart
+						if rootPart then
+							part.CFrame = CFrame.new(rootPart.Position)
+						end
 					end
 				end))
 				GameTheme:Clean(function()
-					lightingService.Ambient = oldSettings[1]
-					lightingService.EnvironmentDiffuseScale = oldSettings[2]
-					lightingService.EnvironmentSpecularScale = oldSettings[3]
-					lightingService.FogEnd = oldSettings[4]
+					lightingService.Ambient = oldAmbient
+					lightingService.EnvironmentDiffuseScale = oldDiffuse
+					lightingService.EnvironmentSpecularScale = oldSpecular
+					lightingService.FogEnd = oldFogEnd
 				end)
 			end
 		end
@@ -6289,56 +6380,39 @@ run(function()
 	end
 	
 	local function applySnowMap()
-		local snowGreen = Color3.fromRGB(175, 200, 185)
-		local snowWhite = Color3.fromRGB(245, 245, 255)
-		local colors = {
-			Color3.fromRGB(65, 150, 255),
-			Color3.fromRGB(65, 255, 120),
-			Color3.fromRGB(255, 245, 220),
-			Color3.fromRGB(255, 210, 70),
-			Color3.fromRGB(255, 65, 65)
-		}
-		local snowColors = {
-			[0x27462D] = true,
-			[0x287F47] = true,
-			[0x2C651D] = true,
-			[0x3A7D15] = true,
-			[0x4B974B] = true,
-			[0x506D54] = true,
-			[0x5B9A4C] = true,
-			[0x7C9C6B] = true
-		}
+		for _, inst in workspace:QueryDescendants('BasePart, Model') do
+			if inst:IsA('BasePart') then
+				local material = inst.Material
+				if material ~= Enum.Material.Snow then
+					local color = inst.Color
+					local key = math.floor(color.R * 255) * 65536 + math.floor(color.G * 255) * 256 + math.floor(color.B * 255)
+					local snow = snowColors[key] and (material == Enum.Material.Grass or material == Enum.Material.SmoothPlastic or material == Enum.Material.Wood)
 	
-		for _, part in workspace:QueryDescendants('BasePart') do
-			if part.Material ~= Enum.Material.Snow then
-				local color = part.Color
-				local material = part.Material
-				local key = math.floor(color.R * 255) * 65536 + math.floor(color.G * 255) * 256 + math.floor(color.B * 255)
-				local snow = snowColors[key] and (material == Enum.Material.Grass or material == Enum.Material.SmoothPlastic or material == Enum.Material.Wood)
+					if snow then
+						originals[inst] = {
+							Color = color,
+							Material = material
+						}
 	
-				if snow then
-					originals[part] = {
-						Color = color,
-						Material = part.Material
-					}
-	
-					part.Material = Enum.Material.Snow
-					part.Color = (part.Name == 'leaf' or (part.Name == 'Part' and (part:FindFirstAncestor('Tree') or part:FindFirstAncestor('Prison_Trees')))) and snowGreen or snowWhite
-				end
-			end
-		end
-	
-		for _, tree in workspace:QueryDescendants('Model') do
-			if tree.Name == 'tree_big_snow' or tree.Name == 'tree_med_snow' or tree.Name == 'criminalTree' then
-				for _, leaf in tree:GetChildren() do
-					if leaf.Name == 'leaf' and leaf:IsA('BasePart') and math.random(1, 3) == 1 then
-						addBulbs(leaf, colors, 3)
+						inst.Material = Enum.Material.Snow
+						inst.Color = (inst.Name == 'leaf' or (inst.Name == 'Part' and (inst:FindFirstAncestor('Tree') or inst:FindFirstAncestor('Prison_Trees')))) and Color3.fromRGB(175, 200, 185) or Color3.fromRGB(245, 245, 255)
 					end
 				end
-			elseif tree.Name == 'Tree' or tree.Name == 'Prison_Trees' then
-				for _, part in tree:GetChildren() do
-					if part:IsA('BasePart') and (part.Material == Enum.Material.Grass or part.Material == Enum.Material.Snow) then
-						addBulbs(part, colors, 4)
+			elseif inst:IsA('Model') then
+				if inst.Name == 'tree_big_snow' or inst.Name == 'tree_med_snow' or inst.Name == 'criminalTree' then
+					for _, leaf in inst:GetChildren() do
+						if leaf.Name == 'leaf' and leaf:IsA('BasePart') and math.random(1, 3) == 1 then
+							addBulbs(leaf, bulbColors, 3)
+						end
+					end
+				elseif inst.Name == 'Tree' or inst.Name == 'Prison_Trees' then
+					for _, part in inst:GetChildren() do
+						if part:IsA('BasePart') then
+							local partMaterial = part.Material
+							if partMaterial == Enum.Material.Grass or partMaterial == Enum.Material.Snow then
+								addBulbs(part, bulbColors, 4)
+							end
+						end
 					end
 				end
 			end

@@ -810,19 +810,19 @@ run(function()
 		pcall(notif, 'Inhaler Announcement', text, 15)
 
 		local success, sendToast = pcall(function()
-			local getAppIdHook = getrenv().require(game:GetService('CorePackages').Workspace.Packages._Workspace.AppCommonLib.AppCommonLib.Release.getNumericalApplicationId)
-			local messageBusHook = getrenv().require(game:GetService('CorePackages').Workspace.Packages._Workspace.MessageBus.MessageBus.MessageBus)
+			local getAppIdHook = getrenv().require(cloneref(game:GetService('CorePackages')).Workspace.Packages._Workspace.AppCommonLib.AppCommonLib.Release.getNumericalApplicationId)
+			local messageBusHook = getrenv().require(cloneref(game:GetService('CorePackages')).Workspace.Packages._Workspace.MessageBus.MessageBus.MessageBus)
 			messageBusHook.getMessageId = function() end
 			hookfunction(getAppIdHook, function()
 				return 0
 			end)
 
-			local localizationService = game:GetService('LocalizationService')
-			local root = game:GetService('CorePackages').Workspace.Packages._Index.NotificationModalsManager
+			local localizationService = cloneref(game:GetService('LocalizationService'))
+			local root = cloneref(game:GetService('CorePackages')).Workspace.Packages._Index.NotificationModalsManager
 			local reactBlox = getrenv().require(root.ReactRoblox)
 			local react = getrenv().require(root.React)
 			local UIBlox = getrenv().require(root.UIBlox)
-			UIBlox.init(getrenv().require(game:GetService('CorePackages').Packages._Index.UIBlox.UIBlox.UIBloxDefaultConfig))
+			UIBlox.init(getrenv().require(cloneref(game:GetService('CorePackages')).Packages._Index.UIBlox.UIBlox.UIBloxDefaultConfig))
 			local toastDialog = UIBlox.App.Dialog.Toast
 			local localization = getrenv().require(root.InExperienceLocales).Localization
 			local localProvider = getrenv().require(root.Localization).LocalizationProvider
@@ -853,7 +853,7 @@ run(function()
 				if not renderGui then
 					local folder = Instance.new('Folder')
 					folder.Name = 'UIBloxToast'
-					folder.Parent = game:GetService('CoreGui')
+					folder.Parent = cloneref(game:GetService('CoreGui'))
 					folder.ChildRemoved:Once(function()
 						folder:Destroy()
 						renderGui = nil
@@ -8531,7 +8531,7 @@ run(function()
 					vape:Uninject()
 				end)
 	
-				game:GetService('StarterGui'):SetCore('SendNotification', {
+				cloneref(game:GetService('StarterGui')):SetCore('SendNotification', {
 					Title = 'StaffDetector',
 					Text = 'Staff Detected\n'..plr.Name,
 					Duration = 60,
@@ -9941,7 +9941,10 @@ run(function()
 				})
 				particleemitter.Parent = part
 	
-				local oldSettings = {lightingService.Ambient, lightingService.EnvironmentDiffuseScale, lightingService.EnvironmentSpecularScale, lightingService.FogEnd}
+				local oldAmbient = lightingService.Ambient
+				local oldDiffuse = lightingService.EnvironmentDiffuseScale
+				local oldSpecular = lightingService.EnvironmentSpecularScale
+				local oldFogEnd = lightingService.FogEnd
 				lightingService.Ambient = Color3.fromRGB(0, 242, 255)
 				lightingService.EnvironmentDiffuseScale = 0
 				lightingService.EnvironmentSpecularScale = 0
@@ -9950,14 +9953,18 @@ run(function()
 				GameTheme:Clean(part)
 				GameTheme:Clean(runService.RenderStepped:Connect(function()
 					if entitylib.isAlive then
-						part.CFrame = CFrame.new(entitylib.character.RootPart.Position)
+						local character = entitylib.character
+						local rootPart = character and character.RootPart
+						if rootPart then
+							part.CFrame = CFrame.new(rootPart.Position)
+						end
 					end
 				end))
 				GameTheme:Clean(function()
-					lightingService.Ambient = oldSettings[1]
-					lightingService.EnvironmentDiffuseScale = oldSettings[2]
-					lightingService.EnvironmentSpecularScale = oldSettings[3]
-					lightingService.FogEnd = oldSettings[4]
+					lightingService.Ambient = oldAmbient
+					lightingService.EnvironmentDiffuseScale = oldDiffuse
+					lightingService.EnvironmentSpecularScale = oldSpecular
+					lightingService.FogEnd = oldFogEnd
 				end)
 			end
 		end

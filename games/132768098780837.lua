@@ -226,7 +226,7 @@ run(function()
 				AnticheatBypass:Clean(bypassRoot)
 	
 				local oldcf, oldvelo
-				local bindKey = game:GetService('HttpService'):GenerateGUID(true)
+				local bindKey = cloneref(game:GetService('HttpService')):GenerateGUID(true)
 				runService:BindToRenderStep(bindKey, 0, function()
 					if entitylib.isAlive and oldcf then
 						entitylib.character.RootPart.CFrame = oldcf
