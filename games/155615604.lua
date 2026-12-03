@@ -5215,11 +5215,13 @@ run(function()
 	
 		for _, item in workspace.CarContainer:GetChildren() do
 			if item.Name == 'Squad' then
-				body = item:FindFirstChild('Body')
-				seat = body and body:FindFirstChild('VehicleSeat')
+				local itemBody = item:FindFirstChild('Body')
+				local itemSeat = itemBody and itemBody:FindFirstChild('VehicleSeat')
 	
-				if seat then
+				if itemSeat and isNetworkOwned(itemSeat) then
 					car = item
+					body = itemBody
+					seat = itemSeat
 					break
 				end
 			end
@@ -5246,8 +5248,6 @@ run(function()
 	
 			return false
 		end
-	
-		if not isNetworkOwned(seat) then return false end
 	
 		local character = target.Player.Character
 		local humanoid = character and character:FindFirstChildOfClass('Humanoid')
