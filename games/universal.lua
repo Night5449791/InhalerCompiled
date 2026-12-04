@@ -9092,7 +9092,7 @@ run(function()
 	local oldRef
 	local sethidden = getgenv().sethiddenproperty
 	local gethidden = getgenv().gethiddenproperty
-	local instanceHandle = getgenv().InstanceHandle
+	local instanceHandle = getgenv().InstanceHandle or (getrenv and getrenv().InstanceHandle)
 	
 	local function clearDesync()
 		if boundRoot and typeof(sethidden) == 'function' then
@@ -9124,23 +9124,21 @@ run(function()
 		Target:Change(getTargetList())
 	end
 	
-	local function getTarget()
+	local function getTargetRoot()
 		local name = Target.Value:match('@(.+)%)$')
 		if not name then return end
 	
-		for _, entity in entitylib.List do
-			if entity.Player and entity.Player.Name == name and entity.Health > 0 and entity.RootPart and entity.RootPart:IsDescendantOf(workspace) then
-				return entity
-			end
-		end
+		local player = playersService:FindFirstChild(name)
+		local character = player and player.Character
+		return character and character:FindFirstChild('HumanoidRootPart')
 	end
 	
 	local function setRepRoot()
 		local character = entitylib.character
 		local root = character and character.RootPart
-		local target = getTarget()
+		local targetRoot = getTargetRoot()
 	
-		if not root or not target or not target.RootPart or typeof(sethidden) ~= 'function' then
+		if not root or not targetRoot or typeof(sethidden) ~= 'function' then
 			if boundRoot then clearDesync() end
 			return
 		end
@@ -9155,20 +9153,20 @@ run(function()
 			oldRef = ok and value or nil
 		end
 	
-		pcall(sethidden, root, 'PhysicsRepRootPart', target.RootPart)
+		pcall(sethidden, root, 'PhysicsRepRootPart', targetRoot)
 	
 		if typeof(instanceHandle) == 'table' and typeof(instanceHandle.new) == 'function' then
-			pcall(sethidden, root, 'PhysicsRepRootRef', instanceHandle.new(target.RootPart))
+			pcall(sethidden, root, 'PhysicsRepRootRef', instanceHandle.new(targetRoot))
 		end
 	end
 	
 	local function teleport()
 		local character = entitylib.character
 		local root = character and character.RootPart
-		local target = getTarget()
+		local targetRoot = getTargetRoot()
 	
-		if root and target and target.RootPart then
-			root.CFrame = target.RootPart.CFrame
+		if root and targetRoot then
+			root.CFrame = targetRoot.CFrame
 			root.AssemblyLinearVelocity = Vector3.zero
 		end
 	end
@@ -9182,6 +9180,7 @@ run(function()
 				NoDelay:Clean(playersService.PlayerRemoving:Connect(refreshTargets))
 				NoDelay:Clean(runService.Stepped:Connect(setRepRoot))
 				NoDelay:Clean(runService.PreSimulation:Connect(teleport))
+				NoDelay:Clean(runService.RenderStepped:Connect(teleport))
 			else
 				clearDesync()
 			end
