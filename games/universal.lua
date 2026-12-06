@@ -549,13 +549,14 @@ run(function()
 			if cprio > self.localprio then
 				self:sendMessage('using', true)
 			end
-
+			--[[
 			if self.localprio == 0 then
 				olduninject = vape.Uninject
 				vape.Uninject = function()
 					notif('Inhaler', 'No escaping the private members :)', 10)
 				end
 			end
+			]]
 		end
 	end
 
@@ -10109,10 +10110,6 @@ run(function()
 	local corner = Instance.new('UICorner')
 	corner.CornerRadius = UDim.new(0, 4)
 	corner.Parent = label
-end)
-
-run(function()
-	
 end)
 
 run(function()
