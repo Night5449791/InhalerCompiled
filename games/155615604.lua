@@ -5671,7 +5671,10 @@ run(function()
 	end
 	
 	local function enforcePlatformStand()
-		if not NoDelay.Enabled or not entitylib or not entitylib.isAlive then return end
+		if not NoDelay.Enabled or not Following or not Following.Enabled or not entitylib or not entitylib.isAlive then
+			restorePlatformStand()
+			return
+		end
 	
 		local character = entitylib.character
 		local humanoid = character and character.Humanoid
@@ -5964,6 +5967,11 @@ run(function()
 	})
 	Following = NoDelay:CreateToggle({
 		Name = 'Following',
+		Function = function(callback)
+			if not callback then
+				restorePlatformStand()
+			end
+		end,
 		Tooltip = 'follows someone without a delay'
 	})
 	Target = NoDelay:CreateDropdown({
