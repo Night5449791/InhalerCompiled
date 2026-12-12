@@ -1186,7 +1186,7 @@ run(function()
 		end,
 		Tooltip = 'Ignore teams that are toggled'
 	})
-	for _, team in {'Criminals', 'Inmates', 'Guards'} do
+	for _, team in {'Criminals', 'Inmates', 'Guards', 'Hostile', 'Trespassing'} do
 		toggles[team] = SilentAim:CreateToggle({
 			Name = 'Ignore '..team,
 			Function = function(callback)
@@ -4997,6 +4997,12 @@ run(function()
 	})
 	local carKickTime = 0
 	local carKickRunning = false
+	local rearSerial = 0
+	local carPool = {}
+	local carPoolRunning = false
+	local carPoolConn
+	local oscStart = 0
+	local lastEnd
 	
 	local function getTarget(seat, now)
 		local cached = tempList[seat]
@@ -5120,49 +5126,42 @@ run(function()
 	end
 	
 	local function pickTarget(now)
-		local individual = Mode.Value ~= 'All'
-		local enabled = List.ListEnabled
-	
 		for _, entity in entitylib.List do
-			if entity.Health <= 0 then continue end
-			if isFriend(entity.Player) then continue end
-			if not select(2, whitelist:get(entity.Player)) then continue end
-			if entity.Player.Team == teams.Neutral then continue end
-			if individual and not table.find(enabled, entity.Player.Name) then continue end
-			if not entity.RootPart:IsDescendantOf(workspace) then continue end
-			if (now - entity.SpawnTime) <= 2 then continue end
-			if (now - (lastFling[entity.Player.Name] or 0)) <= 5 then continue end
-			return entity
+			if entity.Health > 0 and not isFriend(entity.Player) and select(2, whitelist:get(entity.Player)) and entity.Player.Team ~= teams.Neutral and (Mode.Value == 'All' or table.find(List.ListEnabled, entity.Player.Name)) and entity.RootPart:IsDescendantOf(workspace) and not (entity.RootPart.Position.X >= 654 and entity.RootPart.Position.X <= 1010 and entity.RootPart.Position.Z >= 2203 and entity.RootPart.Position.Z <= 2575) and (now - entity.SpawnTime) > 2 and (now - (lastFling[entity.Player.Name] or 0)) > 5 then
+				return entity
+			end
 		end
 	
 		return nil
 	end
 	
-	local function carKick(player)
-		local character = player.Character
-		local humanoid = character and character:FindFirstChildOfClass('Humanoid')
-		local driverSeat = humanoid and humanoid.SeatPart
-		if not driverSeat or not driverSeat:IsA('VehicleSeat') then return end
-	
-		local car = driverSeat:FindFirstAncestorOfClass('Model')
-		while car and car.Parent and car.Parent:IsA('Model') and car.Parent ~= workspace do
-			car = car.Parent
+	local function rearSeatFor(driverSeat)
+		local body = driverSeat.Parent
+		if not body or body.Name ~= 'Body' then
+			body = driverSeat:FindFirstAncestor('Body')
 		end
 	
-		if not car then return end
+		if not body then return end
 	
-		local seat
-		for _, item in car:GetDescendants() do
-			if item ~= driverSeat and (item:IsA('Seat') or item:IsA('VehicleSeat')) and not item.Occupant and not item.Disabled then
-				if item:IsA('Seat') and not item:IsA('VehicleSeat') then
-					seat = item
-					break
-				end
-	
-				seat = seat or item
+		for _, item in body:GetChildren() do
+			if item:IsA('Seat') and item.Name == 'Seat' then
+				if item.Occupant or item.Disabled then return end
+				return item
 			end
 		end
 	
+		for _, item in body:GetDescendants() do
+			if item:IsA('Seat') and item.Name == 'Seat' then
+				if item.Occupant or item.Disabled then return end
+				return item
+			end
+		end
+	
+		return nil
+	end
+	
+	local function rearKick(driverSeat, serial)
+		local seat = rearSeatFor(driverSeat)
 		if not seat then return end
 	
 		local localCharacter = lplr.Character
@@ -5171,12 +5170,19 @@ run(function()
 		if not localHumanoid or not localRoot or localHumanoid.Health <= 0 then return end
 	
 		local elapsed = os.clock()
-		while FlingExploit.Enabled and lplr.Character == localCharacter and localHumanoid.Health > 0 and localHumanoid.SeatPart ~= seat and os.clock() - elapsed < 3.2 do
+		while serial == rearSerial and FlingExploit.Enabled and KickMode.Value == 'Forcekick' and lplr.Character == localCharacter and localHumanoid.Health > 0 and localHumanoid.SeatPart ~= seat and seat.Parent and driverSeat.Parent and not seat.Occupant and os.clock() - elapsed < 2.5 do
 			pcall(function()
 				localRoot.CFrame = seat.CFrame * CFrame.new(0, 2, 0)
 				seat:Sit(localHumanoid)
 			end)
-			task.wait()
+			task.wait(0.05)
+		end
+	
+		if serial ~= rearSerial or not FlingExploit.Enabled or KickMode.Value ~= 'Forcekick' then
+			pcall(function()
+				localHumanoid.Sit = false
+			end)
+			return
 		end
 	
 		if localHumanoid.SeatPart ~= seat then return end
@@ -5184,81 +5190,128 @@ run(function()
 		local track
 		pcall(function()
 			local animation = Instance.new('Animation')
-			animation.AnimationId = 'rbxassetid://148840371'
-			track = localHumanoid:LoadAnimation(animation)
+			animation.AnimationId = 'rbxassetid://429703734'
+			local animator = localHumanoid:FindFirstChildOfClass('Animator') or Instance.new('Animator', localHumanoid)
+			track = animator:LoadAnimation(animation)
+			animation:Destroy()
 			track.Looped = true
-			track:Play()
+			track:Play(0)
 		end)
 	
-		task.wait(0.19)
+		task.wait(0.18)
+		if track then
+			pcall(function()
+				track:Stop(0)
+			end)
+		end
 	
-		pcall(function()
-			if track then
-				track:Stop()
-			end
-	
-			localHumanoid.Health = 0
-			localCharacter:BreakJoints()
-		end)
+		if serial == rearSerial and FlingExploit.Enabled and KickMode.Value == 'Forcekick' and lplr.Character == localCharacter then
+			pcall(function()
+				localHumanoid.Health = 0
+				localCharacter:BreakJoints()
+			end)
+		end
 	end
 	
-	local function isNetworkOwned(part)
-		local isnetowner = getgenv().isnetworkowner
-		if typeof(isnetowner) ~= 'function' then return true end
-	
-		local success, owned = pcall(isnetowner, part)
-		return success and owned
-	end
-	
-	local function forceKick(target, now)
-		local car
-		local body
-		local seat
-	
-		for _, item in workspace.CarContainer:GetChildren() do
-			if item.Name == 'Squad' then
-				local itemBody = item:FindFirstChild('Body')
-				local itemSeat = itemBody and itemBody:FindFirstChild('VehicleSeat')
-	
-				if itemSeat and isNetworkOwned(itemSeat) then
-					car = item
-					body = itemBody
-					seat = itemSeat
-					break
-				end
+	local function maintainCarPool(now, active)
+		for index = #carPool, 1, -1 do
+			local entry = carPool[index]
+			if not entry.model or not entry.model.Parent then
+				table.remove(carPool, index)
+			elseif active and (now - entry.born) >= 2.5 then
+				pcall(function()
+					entry.model:Destroy()
+				end)
+				table.remove(carPool, index)
 			end
 		end
 	
-		if not car then
-			local children = workspace.Prison_ITEMS.buttons:GetChildren()
-			local first = children[4] and children[4]:FindFirstChild('Car Spawner')
-			local second = children[5] and children[5]:FindFirstChild('Car Spawner')
-	
-			if first and (didClick[first] or 0) < now then
-				didClick[first] = now + 0.2
-				task.spawn(function()
-					replicatedStorage.Remotes.InteractWithItem:InvokeServer(first)
+		while #carPool > 8 do
+			local entry = table.remove(carPool, 1)
+			if entry.model and entry.model.Parent then
+				pcall(function()
+					entry.model:Destroy()
 				end)
 			end
+		end
+	end
 	
-			if second and (didClick[second] or 0) < now then
-				didClick[second] = now + 0.2
-				task.spawn(function()
-					replicatedStorage.Remotes.InteractWithItem:InvokeServer(second)
+	local function stopCar()
+		carPoolRunning = false
+		carKickRunning = false
+		rearSerial = rearSerial + 1
+		lastEnd = nil
+	
+		for _, entry in carPool do
+			if entry.model and entry.model.Parent then
+				pcall(function()
+					entry.model:Destroy()
 				end)
 			end
-	
-			return false
 		end
 	
-		local character = target.Player.Character
-		local humanoid = character and character:FindFirstChildOfClass('Humanoid')
-		local head = character and character:FindFirstChild('Head')
-		local rootPart = humanoid and (humanoid.RootPart or (character and character:FindFirstChild('HumanoidRootPart')))
-		if not head or not rootPart then return false end
+		table.clear(carPool)
 	
+		if carPoolConn then
+			carPoolConn:Disconnect()
+			carPoolConn = nil
+		end
+	end
+	
+	local function startCar()
+		if carPoolRunning then return end
+	
+		local container = workspace:FindFirstChild('CarContainer')
+		if not container then return end
+	
+		carPoolRunning = true
+		carPoolConn = container.ChildAdded:Connect(function(child)
+			if carPoolRunning and child:IsA('Model') then
+				carPool[#carPool + 1] = {
+					born = os.clock(),
+					model = child
+				}
+			end
+		end)
+	end
+	
+	local function oscillateCar(now)
+		if not entitylib.isAlive then return end
+	
+		local rootPart = entitylib.character.RootPart
+		local triangle = ((now - oscStart) % 1.6) / 1.6
+		triangle = triangle < 0.5 and triangle * 2 or 2 - triangle * 2
+	
+		rootPart.CFrame = CFrame.new(Vector3.new(624.04, 95.3, 2494.65):Lerp(Vector3.new(589.04, 95.3, 2494.25), (1 - math.cos(triangle * math.pi)) * 0.5))
+		rootPart.AssemblyLinearVelocity = Vector3.zero
+		rootPart.AssemblyAngularVelocity = Vector3.zero
+	
+		local endpoint
+		if triangle < 0.05 then
+			endpoint = 4
+		elseif triangle > 0.95 then
+			endpoint = 5
+		end
+	
+		if endpoint and endpoint ~= lastEnd then
+			lastEnd = endpoint
+			local holder = workspace.Prison_ITEMS.buttons:GetChildren()[endpoint]
+			local button = holder and holder:FindFirstChild('Car Spawner')
+	
+			if button then
+				pcall(function()
+					replicatedStorage.Remotes.InteractWithItem:InvokeServer(button)
+				end)
+			end
+		end
+	end
+	
+	local function applyCarFling(seat, rootPart, now)
 		local sethidden = getgenv().sethiddenproperty
 		local instanceHandle = getgenv().InstanceHandle
+	
+		seat.AssemblyLinearVelocity = Vector3.new(7000, 7000, 0)
+		seat.CFrame = rootPart.CFrame * CFrame.new(0.55, -1.1 + math.sin(now * math.pi * 6) * 1.25, math.sin(now * math.pi * 10) * 1.25) * CFrame.Angles(0, math.rad(18) * math.sin(now * math.pi * 6), 0)
 	
 		if typeof(sethidden) == 'function' then
 			pcall(sethidden, seat, 'PhysicsRepRootPart', rootPart)
@@ -5268,16 +5321,35 @@ run(function()
 			end
 		end
 	
-		seat.CFrame = head.CFrame * CFrame.new(0, -1.5, 0.5)
+		local wheels = seat.Parent and seat.Parent.Parent and seat.Parent.Parent:FindFirstChild('Wheels')
+		if wheels then
+			pcall(function()
+				wheels:Destroy()
+			end)
+		end
+	end
 	
-		local velocity = Vector3.new(10000, 10000, 10000)
-		for _, part in body:GetDescendants() do
-			if part:IsA('BasePart') then
-				part.AssemblyLinearVelocity = velocity
+	local function carFling(now, target)
+		local rootPart = target.RootPart
+		if not rootPart:IsDescendantOf(workspace) then return end
+	
+		local isnetowner = getgenv().isnetworkowner
+		for _, entry in carPool do
+			local model = entry.model
+			if model and model.Parent then
+				local body = model:FindFirstChild('Body', true)
+				local seat = body and body:FindFirstChild('VehicleSeat', true)
+				local success, owned = true, true
+	
+				if typeof(isnetowner) == 'function' then
+					success, owned = pcall(isnetowner, seat)
+				end
+	
+				if seat and seat:IsA('VehicleSeat') and success and owned then
+					pcall(applyCarFling, seat, rootPart, now)
+				end
 			end
 		end
-	
-		return true
 	end
 	
 	FlingExploit = vape.Categories.World:CreateModule({
@@ -5294,6 +5366,7 @@ run(function()
 				end
 	
 				FlingExploit:Clean(restoreCamera)
+				FlingExploit:Clean(stopCar)
 				FlingExploit:Clean(runService.PostSimulation:Connect(setMaxSimRadius))
 	
 				FlingExploit:Clean(runService.Heartbeat:Connect(function(dt)
@@ -5331,36 +5404,81 @@ run(function()
 						return
 					end
 	
-					dir = driveCars(now, dt, dir)
-	
 					if KickMode.Value == 'Forcekick' then
-						if kickTarget and (kickTarget.Health <= 0 or not kickTarget.Player.Parent or not kickTarget.RootPart:IsDescendantOf(workspace)) then
-							kickTarget = nil
+						if kickTarget then
+							local player = kickTarget.Player
+							local pos = kickTarget.RootPart.Position
+	
+							if not player.Parent then
+								notif('FlingExploit', 'Kicked: '..player.Name, 5)
+								kickTarget = nil
+							elseif kickTarget.Health <= 0 or not kickTarget.RootPart:IsDescendantOf(workspace) then
+								kickTarget = nil
+							elseif pos.X >= 654 and pos.X <= 1010 and pos.Z >= 2203 and pos.Z <= 2575 then
+								notif('FlingExploit', '@'..player.Name..' is inside the protected prison area. Skipped.', 5)
+								kickTarget = nil
+							end
+	
+							if not kickTarget then
+								lastFling[player.Name] = now
+								stopCar()
+							end
 						end
 	
 						kickTarget = kickTarget or pickTarget(now)
-	
 						if kickTarget then
+							if not carPoolRunning then
+								oscStart = now
+								lastEnd = nil
+								startCar()
+							end
+	
+							maintainCarPool(now, true)
+							oscillateCar(now)
+	
 							local humanoid = kickTarget.Humanoid
-							local player = kickTarget.Player
+							local driverSeat = humanoid and humanoid.SeatPart
 	
-							if humanoid and humanoid.SeatPart and (now - carKickTime) > 3 then
-								carKickTime = now
-								carKickRunning = true
-								task.spawn(function()
-									pcall(carKick, player)
+							if driverSeat and driverSeat:IsA('VehicleSeat') then
+								if not carKickRunning and (now - carKickTime) >= 1.25 then
+									carKickTime = now
+									carKickRunning = true
+									rearSerial = rearSerial + 1
+									local serial = rearSerial
+									task.spawn(function()
+										pcall(rearKick, driverSeat, serial)
+	
+										if serial == rearSerial then
+											carKickRunning = false
+										end
+									end)
+								end
+							else
+								if carKickRunning then
+									rearSerial = rearSerial + 1
 									carKickRunning = false
-								end)
+								end
+	
+								carFling(now, kickTarget)
 							end
 	
-							if forceKick(kickTarget, now) then
-								lastFling[player.Name] = now
-								kickTarget = nil
+							if ViewTarget.Enabled then
+								gameCamera.CameraSubject = humanoid
+								viewing = true
 							end
+						else
+							maintainCarPool(now, false)
+						end
+	
+						if viewing and (not kickTarget or not ViewTarget.Enabled) then
+							viewing = false
+							restoreCamera()
 						end
 	
 						return
 					end
+	
+					dir = driveCars(now, dt, dir)
 	
 					local sethidden = getgenv().sethiddenproperty
 					local instanceHandle = getgenv().InstanceHandle
@@ -5368,6 +5486,7 @@ run(function()
 	
 					for _, seat in workspace.CarContainer:QueryDescendants('VehicleSeat') do
 						if typeof(isnetworkowner) == 'function' and not isnetworkowner(seat) then continue end
+	
 	
 						local target = getTarget(seat, now)
 						if not target then continue end
@@ -5402,8 +5521,8 @@ run(function()
 					end
 				end))
 			else
+				stopCar()
 				table.clear(tempList)
-				carKickRunning = false
 				restoreCamera()
 			end
 		end,
@@ -5418,7 +5537,12 @@ run(function()
 	})
 	KickMode = FlingExploit:CreateDropdown({
 		Name = 'KickMode',
-		List = {'Fling', 'Forcekick'}
+		List = {'Fling', 'Forcekick'},
+		Function = function(val)
+			if val ~= 'Forcekick' then
+				stopCar()
+			end
+		end
 	})
 	List = FlingExploit:CreateTextList({
 		Name = 'Targets',
@@ -5511,7 +5635,9 @@ end)
 
 run(function()
 	local NoDelay
+	local Following
 	local Target
+	local WheelTP
 	local rootPart
 	local repRootPart
 	local repHandle
@@ -5706,6 +5832,112 @@ run(function()
 		root.AssemblyLinearVelocity = Vector3.zero
 	end
 	
+	local wheelParts = {}
+	local wheelFolder
+	local wheelScanTime = 0
+	local wheelAppliedRoot
+	local wheelOriginals = {}
+	
+	local function applyWheelRep(part, root)
+		if typeof(setHidden) ~= 'function' then return end
+	
+		local original = wheelOriginals[part]
+		if not original then
+			original = {
+				Part = readHidden(part, 'PhysicsRepRootPart'),
+				Ref = readHidden(part, 'PhysicsRepRootRef')
+			}
+			wheelOriginals[part] = original
+		end
+	
+		pcall(setHidden, part, 'PhysicsRepRootPart', root)
+	
+		if typeof(handleLibrary) == 'table' and typeof(handleLibrary.new) == 'function' then
+			local ok, ref = pcall(handleLibrary.new, root)
+			if ok and ref then
+				pcall(setHidden, part, 'PhysicsRepRootRef', ref)
+			end
+		end
+	end
+	
+	local function restoreWheels()
+		for part, original in wheelOriginals do
+			if part.Parent and typeof(setHidden) == 'function' then
+				pcall(setHidden, part, 'PhysicsRepRootPart', original.Part)
+				pcall(setHidden, part, 'PhysicsRepRootRef', original.Ref)
+			end
+		end
+	
+		table.clear(wheelOriginals)
+		table.clear(wheelParts)
+		wheelFolder = nil
+		wheelAppliedRoot = nil
+		wheelScanTime = 0
+	end
+	
+	local function scanWheels(root)
+		wheelScanTime = os.clock() + 1
+	
+		local container = workspace:FindFirstChild('CarContainer')
+		if not container then return end
+	
+		local nearest, nearestDistance
+	
+		for _, car in container:GetChildren() do
+			if car:IsA('Model') then
+				local wheels = car:FindFirstChild('Wheels')
+				if wheels then
+					local distance = (car:GetPivot().Position - root.Position).Magnitude
+					if not nearestDistance or distance < nearestDistance then
+						nearest, nearestDistance = wheels, distance
+					end
+				end
+			end
+		end
+	
+		table.clear(wheelParts)
+		if nearest then
+			for _, part in nearest:GetDescendants() do
+				if part:IsA('BasePart') then
+					wheelParts[#wheelParts + 1] = part
+				end
+			end
+		end
+	
+		wheelFolder = nearest
+		wheelAppliedRoot = nil
+	end
+	
+	local function teleportWheels()
+		if not WheelTP.Enabled or not NoDelay.Enabled or not entitylib or not entitylib.isAlive then return end
+	
+		local character = entitylib.character
+		local root = character and character.RootPart
+		if not root or not root.Parent then
+			if wheelFolder then restoreWheels() end
+			return
+		end
+	
+		if os.clock() >= wheelScanTime or not (wheelFolder and wheelFolder.Parent) then
+			scanWheels(root)
+		end
+	
+		if wheelAppliedRoot ~= root then
+			for _, part in wheelParts do
+				applyWheelRep(part, root)
+			end
+	
+			wheelAppliedRoot = root
+		end
+	
+		for _, part in wheelParts do
+			if part.Parent then
+				part.CFrame = root.CFrame
+				part.AssemblyLinearVelocity = Vector3.zero
+			end
+		end
+	end
+	
 	NoDelay = vape.Categories.World:CreateModule({
 		Name = 'NoDelay',
 		Function = function(callback)
@@ -5719,14 +5951,20 @@ run(function()
 				NoDelay:Clean(playersService.PlayerAdded:Connect(refreshTargets))
 				NoDelay:Clean(playersService.PlayerRemoving:Connect(refreshTargets))
 				NoDelay:Clean(runService.Stepped:Connect(syncRepRoot))
+				NoDelay:Clean(runService.Heartbeat:Connect(teleportWheels))
 				NoDelay:Clean(runService.PreSimulation:Connect(teleport))
 				NoDelay:Clean(runService.RenderStepped:Connect(teleport))
 			else
 				restorePlatformStand()
 				restoreRoot()
+				restoreWheels()
 			end
 		end,
 		Tooltip = 'no delay tp to one selected player'
+	})
+	Following = NoDelay:CreateToggle({
+		Name = 'Following',
+		Tooltip = 'follows someone without a delay'
 	})
 	Target = NoDelay:CreateDropdown({
 		Name = 'Target',
@@ -5738,11 +5976,20 @@ run(function()
 		Tooltip = 'Select one player to teleport to.',
 		Darker = true
 	})
-	
+	WheelTP = NoDelay:CreateToggle({
+		Name = 'Wheels',
+		Function = function(callback)
+			if not callback then
+				restoreWheels()
+			end
+		end,
+		Tooltip = 'tp wheels to ur rootpart'
+	})
 end)
 
 run(function()
 	local AutoArmor
+	local Range
 	local pickups = {}
 	
 	AutoArmor = vape.Categories.Inventory:CreateModule({
@@ -5767,7 +6014,7 @@ run(function()
 						local localpos = entitylib.character.RootPart.Position
 	
 						for _, pickup in pickups do
-							if (pickup:GetPivot().Position - localpos).Magnitude < 10 and gamepasses[pickup:GetAttribute('RequiredGamepass')] and AutoArmor.Enabled then
+							if (pickup:GetPivot().Position - localpos).Magnitude < Range.Value and gamepasses[pickup:GetAttribute('RequiredGamepass')] and AutoArmor.Enabled then
 								if pickup.Name == 'Light Vest' and gamepasses[lplr.Team == teams.Criminals and 'Mafia' or 'Riot Police'] then
 									continue
 								end
@@ -5784,6 +6031,15 @@ run(function()
 			end
 		end,
 		Tooltip = 'Automatically equip armor from the wall.'
+	})
+	Range = AutoArmor:CreateSlider({
+		Name = 'Range',
+		Min = 1,
+		Max = 10,
+		Default = 10,
+		Suffix = function(val)
+			return val == 1 and 'stud' or 'studs'
+		end
 	})
 end)
 
@@ -5842,7 +6098,14 @@ run(function()
 	
 	local function DoSorting()
 		table.sort(pl.SwitchTable, function(a, b)
-			return (SortList[a.Tool.name] or 999 + a.Slot) < (SortList[b.Tool.name] or 999 + b.Slot)
+			local prio1 = SortList[a.Tool.name] or 999
+			local prio2 = SortList[b.Tool.name] or 999
+	
+			if prio1 == prio2 then
+				return a.Tool.name < b.Tool.name
+			end
+	
+			return prio1 < prio2
 		end)
 	
 		task.spawn(pl.SwitchUpdate)
@@ -5871,7 +6134,7 @@ run(function()
 				end
 			end
 		end,
-		Tooltip = 'Automatically sort hotbar entries'
+		Tooltip = 'Automatically arranges hotbar to your liking.'
 	})
 	AutoHotbar:CreateTextList({
 		Name = 'Sort Order',
@@ -5890,16 +6153,21 @@ end)
 run(function()
 	local AutoPickup
 	local AutoPickOnDied
+	local Range
 	local items = {}
 	local PickupList = {}
 	local died = false
 	local pickupGunCF = CFrame.new(816, 98, 2225)
 	
 	local function AddPickup(pickup)
-		if pickup:IsA('Model') and pickup.Name ~= 'Model' and pickup:GetAttribute('ToolName') then
+		local isGiver = pickup.Parent == workspace.Prison_ITEMS.giver
+	
+		if pickup:IsA('Model') and pickup.Name ~= 'Model' and pickup.Name ~= 'TouchGiver' and (pickup:GetAttribute('ToolName') or isGiver) then
 			table.insert(items, {
 				pickup,
-				pickup.Name == 'TouchGiver'
+				pickup:FindFirstChildWhichIsA('BasePart', true),
+				isGiver and pickup.Name or pickup:GetAttribute('ToolName'),
+				isGiver
 			})
 		end
 	end
@@ -6012,7 +6280,7 @@ run(function()
 					task.spawn(AddPickup, pickup)
 				end
 	
-				for _, pickup in workspace:QueryDescendants('Model > .TouchGiver') do
+				for _, pickup in workspace.Prison_ITEMS.giver:GetChildren() do
 					task.spawn(AddPickup, pickup)
 				end
 	
@@ -6038,17 +6306,23 @@ run(function()
 	
 						if backpack then
 							for _, pickup in items do
-								if pickup[1].PrimaryPart and (pickup[1].PrimaryPart.Position - localpos).Magnitude < 12 then
-									local tool = pickup[1]:GetAttribute('ToolName')
-									if hasTool(tool, backpack) then
+								local part = pickup[2] or pickup[1].PrimaryPart
+								if part and (part.Position - localpos).Magnitude < Range.Value then
+									if hasTool(pickup[3], backpack) then
 										continue
 									end
 	
-									if pickup[2] and not table.find(PickupList[lplr.Team == teams.Guards and 'Guard' or (lplr.Team == teams.Criminals and 'Criminal' or 'Prisoner')].ListEnabled, tool) then
+									if pickup[4] and (not table.find(PickupList[lplr.Team == teams.Guards and 'Guard' or (lplr.Team == teams.Criminals and 'Criminal' or 'Prisoner')].ListEnabled, pickup[3])) then
 										continue
 									end
 	
-									replicatedStorage.Remotes.GiverPressed:FireServer(pickup[1])
+									if pickup[4] then
+										task.spawn(function()
+											replicatedStorage.Remotes.InteractWithItem:InvokeServer(part)
+										end)
+									else
+										replicatedStorage.Remotes.GiverPressed:FireServer(pickup[1])
+									end
 								end
 							end
 						end
@@ -6067,6 +6341,16 @@ run(function()
 			end
 		end,
 		Tooltip = 'Automatically grab item pickups'
+	})
+	
+	Range = AutoPickup:CreateSlider({
+		Name = 'Range',
+		Min = 1,
+		Max = 10,
+		Default = 10,
+		Suffix = function(val)
+			return val == 1 and 'stud' or 'studs'
+		end
 	})
 	
 	AutoPickOnDied = AutoPickup:CreateToggle({

@@ -3534,7 +3534,7 @@ run(function()
 				fflag = nil
 			end
 		end,
-		Tooltip = 'Phase/Clip through walls. (Hold Left Shift to use Phase over Spider)'
+		Tooltip = 'Lets you Phase/Clip through walls. (Hold Left Shift to use Phase over Spider)'
 	})
 	Mode = Phase:CreateDropdown({
 		Name = 'Mode',
@@ -5929,7 +5929,7 @@ run(function()
 				table.clear(models)
 			end
 		end,
-		Tooltip = 'Change the player models to a Mesh'
+		Tooltip = 'Change player models into a specified MeshId.'
 	})
 	Mode = PlayerModel:CreateDropdown({
 		Name = 'Mode',
@@ -7381,7 +7381,7 @@ run(function()
 				WaypointFolder:ClearAllChildren()
 			end
 		end,
-		Tooltip = 'Mark certain spots with a visual indicator'
+		Tooltip = 'Mark certain spots with a visual indicator.'
 	})
 	FontOption = Waypoints:CreateFont({
 		Name = 'Font',
@@ -7525,7 +7525,7 @@ run(function()
 				end
 			end
 		end,
-		Tooltip = 'Plays a specific animation of your choosing at a certain speed'
+		Tooltip = 'Plays a specific animation of your choosing at a certain speed.'
 	})
 	IDBox = AnimationPlayer:CreateTextBox({
 		Name = 'Animation',
@@ -7669,7 +7669,7 @@ run(function()
 				end))
 			end
 		end,
-		Tooltip = 'Automatically rejoins into a new server if you get disconnected / kicked'
+		Tooltip = 'Automatically rejoins into a new server if you get disconnected / kicked.'
 	})
 	Sort = AutoRejoin:CreateDropdown({
 		Name = 'Sort',
@@ -8445,7 +8445,7 @@ run(function()
 				end
 			end
 		end,
-		Tooltip = 'Rejoins the server'
+		Tooltip = 'Rejoins the current server.'
 	})
 end)
 
@@ -8461,7 +8461,7 @@ run(function()
 				serverHop(nil, Sort.Value)
 			end
 		end,
-		Tooltip = 'Teleports into a unique server'
+		Tooltip = 'Teleports into another server.'
 	})
 	Sort = ServerHop:CreateDropdown({
 		Name = 'Sort',
@@ -8602,7 +8602,7 @@ run(function()
 				end
 			end
 		end,
-		Tooltip = 'Detects people with a staff rank ingame'
+		Tooltip = 'Detects people with a staff rank ingame.'
 	})
 	Mode = StaffDetector:CreateDropdown({
 		Name = 'Mode',
@@ -9058,7 +9058,7 @@ run(function()
 				table.clear(modified)
 			end
 		end,
-		Tooltip = 'Allow you to adjust the HoldDuration time of a ProximityPrompt'
+		Tooltip = 'Allow you to adjust the HoldDuration time of a ProximityPrompt.'
 	})
 	Mode = FastProxPrompt:CreateDropdown({
 		Name = 'Mode',
@@ -9087,6 +9087,7 @@ end)
 
 run(function()
 	local NoDelay
+	local Following
 	local Target
 	local rootPart
 	local repRootPart
@@ -9150,6 +9151,7 @@ run(function()
 	
 	local function resolveTargetRoot()
 		if not Target then return end
+		if not Following or not Following.Enabled then return end
 	
 		local value = Target.Value
 		if not value then
@@ -9270,6 +9272,16 @@ run(function()
 		end,
 		Tooltip = 'no delay tp to one selected player'
 	})
+	Following = NoDelay:CreateToggle({
+		Name = 'Following',
+		Default = true,
+		Tooltip = 'follows someone without a delay',
+		Function = function(callback)
+			if Target then
+				Target.Object.Visible = callback
+			end
+		end
+	})
 	Target = NoDelay:CreateDropdown({
 		Name = 'Target',
 		List = getTargetList(),
@@ -9280,6 +9292,7 @@ run(function()
 		Tooltip = 'Select one player to teleport to.',
 		Darker = true
 	})
+	Target.Object.Visible = Following.Enabled
 	
 end)
 

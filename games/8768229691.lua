@@ -304,13 +304,13 @@ run(function()
 	local roactCheck = replicatedStorage['rbxts_include']['node_modules']['@rbxts']:FindFirstChild('roact')
 	skywars = setmetatable({
 		CameraUtil = require(lplr.PlayerScripts.TS.util['camera-util']).CameraUtil,
-		FireOrigin = debug.getupvalue(ControllerTable.ProjectileController.chargeBow, 11).ORIGIN_OFFSET,
-		Gravity = debug.getupvalue(ControllerTable.ProjectileController.chargeBow, 13).WORLD_ACCELERATION.Y,
+		FireOrigin = debug.getupvalue(ControllerTable.ProjectileController.chargeBow, 4).ORIGIN_OFFSET,
+		Gravity = debug.getupvalue(ControllerTable.ProjectileController.chargeBow, 14).WORLD_ACCELERATION.Y,
 		ItemMeta = debug.getupvalue(ControllerTable.HotbarController.getSword, 1),
 		Remotes = debug.getupvalue(ControllerTable.MeleeController.strikeDesktop, 6),
 		Roact = require(roactCheck and roactCheck.src or replicatedStorage['rbxts_include']['node_modules']['@rbxts'].ReactLua['node_modules']['@jsdotlua']['roact-compat']),
 		Store = require(lplr.PlayerScripts.TS.ui.rodux['global-store']).GlobalStore,
-		Shop = require(replicatedStorage.TS.game.shop['game-shop']).Shops
+		Shop = require(replicatedStorage.TS.game.shop['game-shop'])
 	}, {
 		__index = function(self, ind)
 			rawset(self, ind, ControllerTable[ind])
@@ -1046,23 +1046,32 @@ run(function()
 		Name = 'NoFall',
 		Function = function(callback)
 			if callback then
-				repeat
-					local waitdelay = 0
-					if entitylib.isAlive then
-						local hum = entitylib.character.Humanoid
-						if (entitylib.character.GroundPosition.Y - entitylib.character.RootPart.Position.Y) > 10 then
-							rayCheck.FilterDescendantsInstances = {lplr.Character, gameCamera}
-							local ray = workspace:Raycast(entitylib.character.RootPart.Position, Vector3.new(0, -(entitylib.character.HipHeight + 10), 0), rayCheck)
-							if not ray then
-								hum:ChangeState(Enum.HumanoidStateType.Ragdoll)
-								task.wait(0.1)
-								hum:ChangeState(Enum.HumanoidStateType.Running)
-								waitdelay = 0.05
+				if sethiddenproperty then
+					NoFall:Clean(runService.Heartbeat:Connect(function()
+						if entitylib.isAlive then
+							sethiddenproperty(entitylib.character.Humanoid, 'NetworkHumanoidState', Enum.HumanoidStateType.Running.Value)
+						end
+					end))
+				else
+					repeat
+						local waitdelay = 0
+						if entitylib.isAlive then
+							local hum = entitylib.character.Humanoid
+							if (entitylib.character.GroundPosition.Y - entitylib.character.RootPart.Position.Y) > 10 then
+								rayCheck.FilterDescendantsInstances = {lplr.Character, gameCamera}
+								local ray = workspace:Raycast(entitylib.character.RootPart.Position, Vector3.new(0, -(entitylib.character.HipHeight + 10), 0), rayCheck)
+								if not ray then
+									hum:ChangeState(Enum.HumanoidStateType.Ragdoll)
+									task.wait(0.1)
+									hum:ChangeState(Enum.HumanoidStateType.Running)
+									waitdelay = 0.05
+								end
 							end
 						end
-					end
-					task.wait(waitdelay)
-				until not NoFall.Enabled
+	
+						task.wait(waitdelay)
+					until not NoFall.Enabled
+				end
 			end
 		end,
 		Tooltip = 'Prevents taking fall damage.'
@@ -1640,7 +1649,7 @@ run(function()
 		for i = currentitem + 1, #upgrade.Items do
 			local nextitem = upgrade.Items[i]
 			if nextitem and currencytable[nextitem.CurrencyType] >= nextitem.Price then
-				skywars.Remotes[remotes.purchaseItemUpgrade]:fire('Blacksmith', upgrade.ItemIndex)
+				skywars.Remotes[remotes.purchase]:fire(upgrade.Id)
 				currencytable[nextitem.CurrencyType] -= nextitem.Price
 			end
 		end
@@ -1651,7 +1660,7 @@ run(function()
 		for i = currentitem + 1, #upgrade.Tiers do
 			local nextitem = upgrade.Tiers[i]
 			if nextitem and currencytable[nextitem.CurrencyType] >= nextitem.Price then
-				skywars.Remotes[remotes.purchaseTeamUpgrade]:fire('Merchant', upgrade.ItemIndex)
+				skywars.Remotes[remotes.purchase]:fire(upgrade.Id)
 				currencytable[nextitem.CurrencyType] -= nextitem.Price
 			end
 		end
@@ -1671,7 +1680,7 @@ run(function()
 		Name = 'Buy Sword',
 		Function = function(callback)
 			Functions[2] = callback and function(currencytable, shop, upgrades)
-				buyUpgrade(store.tools.sword and store.tools.sword.Name, skywars.Shop.Blacksmith.ItemUpgrades[2], currencytable)
+				buyUpgrade(store.tools.sword and store.tools.sword.Name, skywars.Shop.ShopItemUpgrades.Sword, currencytable)
 			end or nil
 		end,
 		Default = true
@@ -1683,7 +1692,7 @@ run(function()
 				if lplr.Character then
 					for _, v in lplr.Character:GetChildren() do
 						if v:GetAttribute('Armour') and v.Name:find('Chestplate') then
-							buyUpgrade(v.Name, skywars.Shop.Blacksmith.ItemUpgrades[1], currencytable)
+							buyUpgrade(v.Name, skywars.Shop.ShopItemUpgrades.Armour, currencytable)
 							break
 						end
 					end
@@ -1696,7 +1705,7 @@ run(function()
 		Name = 'Buy Pickaxe',
 		Function = function(callback)
 			Functions[3] = callback and function(currencytable, shop, upgrades)
-				buyUpgrade(store.tools.pickaxe and store.tools.pickaxe.Name, skywars.Shop.Blacksmith.ItemUpgrades[3], currencytable)
+				buyUpgrade(store.tools.pickaxe and store.tools.pickaxe.Name, skywars.Shop.ShopItemUpgrades.Pickaxe, currencytable)
 			end or nil
 		end,
 		Default = true
@@ -1710,11 +1719,11 @@ run(function()
 		end,
 		Default = true
 	})
-	for i, v in skywars.Shop.Merchant.TeamUpgrades do
+	for i, v in skywars.Shop.ShopTeamUpgrades do
 		table.insert(UpgradeObjects, AutoBuy:CreateToggle({
 			Name = 'Buy '..v.Name,
 			Function = function(callback)
-				Functions[4 + i] = callback and function(currencytable, shop, upgrades)
+				Functions[4 + v.Index] = callback and function(currencytable, shop, upgrades)
 					buyTeamUpgrade(v, currencytable)
 				end or nil
 			end,
