@@ -300,7 +300,7 @@ run(function()
 	local ProjectileRaycast = RaycastParams.new()
 	ProjectileRaycast.RespectCanCollide = true
 	local oldhook, hookmethod
-	local hookState = {}
+	local hookState = {Active = false, Installed = false}
 	local rand = Random.new()
 	local clickDelay = os.clock()
 	local fireOffset = CFrame.new()
@@ -492,18 +492,23 @@ run(function()
 	}
 
 	local function namecallHook(...)
+		local oldNamecall = hookState.Method
+		if not oldNamecall then
+			return
+		end
+
 		if not hookState.Active or getnamecallmethod() ~= Method.Value then
-			return hookState.Method(...)
+			return oldNamecall(...)
 		end
 
 		if checkcaller() then
-			return hookState.Method(...)
+			return oldNamecall(...)
 		end
 
 		local caller = getcallingscript()
 		if typeof(caller) == 'Instance' and caller then
 			if table.find(IgnoredScripts.ListEnabled, tostring(caller)) then
-				return hookState.Method(...)
+				return oldNamecall(...)
 			end
 		end
 
@@ -513,7 +518,7 @@ run(function()
 			return unpack(data)
 		end
 
-		return hookState.Method(self, unpack(args))
+		return oldNamecall(self, unpack(args))
 	end
 
 	for _, method in {'FindPartOnRayWithWhitelist', 'FindPartOnRay'} do
@@ -590,19 +595,20 @@ run(function()
 						end)
 					end
 
-					if not hookmethod.NoNamecall and not hookState.Method then
+					if not hookmethod.NoNamecall and not hookState.Installed then
 						local rawMeta = getrawmetatable(game)
-						if typeof(rawMeta) == 'table' and typeof(rawMeta.__namecall) == 'function' then
-							hookState.Method = rawMeta.__namecall
-							if OthHook.Enabled then
-								oth.hook(rawMeta.__namecall, namecallHook)
-							else
-								hookmetamethod(game, '__namecall', namecallHook)
+						if typeof(rawMeta) == 'table' then
+							local original = rawget(rawMeta, '__namecall')
+							if typeof(original) == 'function' then
+								local hook = typeof(newcclosure) == 'function' and newcclosure(namecallHook) or namecallHook
+								hookState.Method = hookmetamethod(game, '__namecall', hook) or original
+								hookState.Hook = hook
+								hookState.Installed = true
 							end
 						end
 					end
 
-					hookState.Active = hookState.Method ~= nil
+					hookState.Active = hookState.Installed
 				end
 			else
 				if oldhook then
@@ -611,6 +617,16 @@ run(function()
 				end
 
 				hookState.Active = false
+				if hookState.Installed then
+					local rawMeta = getrawmetatable(game)
+					if typeof(rawMeta) == 'table' then
+						pcall(restorefunction, rawget(rawMeta, '__namecall'))
+						if rawget(rawMeta, '__namecall') ~= hookState.Hook then
+							hookState.Installed = false
+							hookState.Hook = nil
+						end
+					end
+				end
 			end
 
 			repeat
@@ -899,6 +915,18 @@ run(function()
 		Darker = true,
 		Visible = false
 	})
+
+	vape:Clean(function()
+		hookState.Active = false
+		if hookState.Installed then
+			local rawMeta = getrawmetatable(game)
+			if typeof(rawMeta) == 'table' then
+				pcall(restorefunction, rawget(rawMeta, '__namecall'))
+			end
+			hookState.Installed = false
+			hookState.Hook = nil
+		end
+	end)
 end)
 
 run(function()
