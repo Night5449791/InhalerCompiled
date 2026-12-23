@@ -931,8 +931,6 @@ end)
 
 run(function()
 	local AutoArrest
-	local ArrestRange
-	local ArrestDelay
 	
 	AutoArrest = vape.Categories.Blatant:CreateModule({
 		Name = 'AutoArrest',
@@ -942,7 +940,7 @@ run(function()
 					local root = sentence.root(lplr)
 	
 					if root and sentence.isCop(lplr) then
-						local range = ArrestRange.Value
+						local range = 6
 						local origin = root.Position
 	
 						for _, plr in playersService:GetPlayers() do
@@ -959,7 +957,7 @@ run(function()
 							pcall(prompt.InputHoldBegin, prompt)
 							task.wait()
 							pcall(prompt.InputHoldEnd, prompt)
-							task.wait(ArrestDelay.Value)
+							task.wait(0.1)
 							break
 						end
 					end
@@ -970,34 +968,10 @@ run(function()
 		end,
 		Tooltip = 'Arrests downed enemies in range through their own arrest prompt'
 	})
-	ArrestRange = AutoArrest:CreateSlider({
-		Name = 'Range',
-		Min = 5,
-		Max = 30,
-		Default = 6,
-		Suffix = function(val)
-			return val == 1 and 'stud' or 'studs'
-		end,
-		Tooltip = 'Keep it close, the server still rejects arrests made from too far away'
-	})
-	ArrestDelay = AutoArrest:CreateSlider({
-		Name = 'Arrest delay',
-		Min = 0.1,
-		Max = 2,
-		Decimal = 10,
-		Default = 0.3,
-		Suffix = function(val)
-			return 's'
-		end
-	})
-	
 end)
 
 run(function()
 	local AutoStomp
-	local StompRange
-	local StompDelay
-	local StompTeamCheck
 	
 	AutoStomp = vape.Categories.Blatant:CreateModule({
 		Name = 'AutoStomp',
@@ -1007,13 +981,11 @@ run(function()
 					local root = sentence.root(lplr)
 	
 					if root then
-						local range = StompRange.Value
-						local teamCheck = StompTeamCheck.Enabled
+						local range = 6
 						local origin = root.Position
 	
 						for _, plr in playersService:GetPlayers() do
 							if plr == lplr or not sentence.isDowned(plr) then continue end
-							if teamCheck and not sentence.isTarget(plr) then continue end
 	
 							local other = sentence.root(plr)
 							if other and (other.Position - origin).Magnitude <= range then
@@ -1023,37 +995,12 @@ run(function()
 						end
 					end
 	
-					task.wait(StompDelay.Value)
+					task.wait(0.1)
 				until not AutoStomp.Enabled or vape.Loaded == nil
 			end
 		end,
 		Tooltip = 'Presses the stomp key on downed players in range'
 	})
-	StompRange = AutoStomp:CreateSlider({
-		Name = 'Range',
-		Min = 1,
-		Max = 20,
-		Default = 6,
-		Suffix = function(val)
-			return val == 1 and 'stud' or 'studs'
-		end
-	})
-	StompDelay = AutoStomp:CreateSlider({
-		Name = 'Stomp delay',
-		Min = 0.1,
-		Max = 2,
-		Decimal = 10,
-		Default = 0.3,
-		Suffix = function(val)
-			return 's'
-		end
-	})
-	StompTeamCheck = AutoStomp:CreateToggle({
-		Name = 'Team check',
-		Default = true,
-		Tooltip = 'Skips teammates and friends'
-	})
-	
 end)
 
 run(function()
