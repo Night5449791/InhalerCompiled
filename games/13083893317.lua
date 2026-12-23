@@ -305,6 +305,7 @@ run(function()
 	local clickDelay = os.clock()
 	local fireOffset = CFrame.new()
 	local didOth
+	local autoTarget
 
 	local function getMousePosition()
 		if inputService.TouchEnabled then
@@ -537,21 +538,14 @@ run(function()
 			end
 
 			if callback then
-				if Method.Value == 'Event' or Method.Value == 'TaskScheduler' or Method.Value == 'Raycast' then
-					local old
-					SilentAim:Clean(runService.PostSimulation:Connect(function()
-						local entity, targetPart = getTarget(gameCamera.CFrame.Position)
-						if entity then
-							old = gameCamera.CFrame
-							gameCamera.CFrame = CFrame.lookAt(gameCamera.CFrame.Position, targetPart.Position)
-						end
-					end))
-
+				if Method.Value == 'AutoFire' or Method.Value == 'Event' or Method.Value == 'TaskScheduler' or Method.Value == 'Raycast' then
 					local key = httpService:GenerateGUID(false)
-					runService:BindToRenderStep(key, SchedulerPriority.Value, function()
-						if old then
-							gameCamera.CFrame = old
-							old = nil
+					runService:BindToRenderStep(key, Enum.RenderPriority.Camera.Value + 1, function()
+						local character = autoTarget and autoTarget.Character
+						local head = character and character:FindFirstChild('Head')
+						if head and character.Parent then
+							local pos = gameCamera.CFrame.Position
+							gameCamera.CFrame = CFrame.lookAt(pos, head.Position)
 						end
 					end)
 
@@ -632,7 +626,7 @@ run(function()
 			repeat
 				updateCircle()
 
-				if AutoFire.Enabled then
+				if AutoFire.Enabled or Method.Value == 'AutoFire' then
 					local origin = AutoFireMode.Value == 'Camera' and gameCamera.CFrame or entitylib.isAlive and entitylib.character.RootPart.CFrame or CFrame.identity
 					local entity = getSelector({
 						Wallcheck = Target.Walls.Enabled or nil,
@@ -641,6 +635,7 @@ run(function()
 						Players = Target.Players.Enabled,
 						NPCs = Target.NPCs.Enabled
 					})
+					autoTarget = entity
 
 					if mouse1click and (isrbxactive or iswindowactive)() then
 						if entity and canClick() then
@@ -666,6 +661,7 @@ run(function()
 
 				task.wait()
 			until not SilentAim.Enabled
+			autoTarget = nil
 		end,
 		ExtraText = function()
 			return Method.Value:gsub('FindPartOnRay', '')
@@ -682,18 +678,18 @@ run(function()
 	})
 	Method = SilentAim:CreateDropdown({
 		Name = 'Method',
-		List = {'Event'},
+		List = {'AutoFire'},
 		Function = function(val)
 			if SilentAim.Enabled then
 				SilentAim:Toggle()
 				SilentAim:Toggle()
 			end
 
-			RayMethod.Object.Visible = val == 'Raycast'
-			IgnoredScripts.Object.Visible = val ~= 'TaskScheduler' and val ~= 'Event'
-			SchedulerPriority.Object.Visible = val == 'TaskScheduler' or val == 'Event'
+			RayMethod.Object.Visible = false
+			IgnoredScripts.Object.Visible = false
+			SchedulerPriority.Object.Visible = false
 		end,
-		Tooltip = 'Event - Adjusts the camera on PostSimulation without hooking raycasts'
+		Tooltip = 'AutoFire - Aims the camera at the target and automatically fires'
 	})
 	RayMethod = SilentAim:CreateDropdown({
 		Name = 'Raycast Type',
@@ -1076,6 +1072,34 @@ run(function()
 		Function = function()
 			updateHighlightColor()
 		end
+	})
+	
+end)
+
+run(function()
+	local AutoRejoin
+	
+	AutoRejoin = vape.Categories.Utility:CreateModule({
+		Name = 'AutoRejoin',
+		Function = function(callback)
+			if callback then
+				local rejoinCheck
+				AutoRejoin:Clean(guiService.ErrorMessageChanged:Connect(function(str)
+					local lowered = str:lower()
+					local errorCode = guiService:GetErrorCode()
+					if not rejoinCheck or errorCode ~= Enum.ConnectionError.DisconnectLuaKick) and errorCode ~= Enum.ConnectionError.DisconnectConnectionLost and not lowered:find('ban') then
+						rejoinCheck = true
+	
+						if playersService.NumPlayers > 1 then
+							teleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId)
+						else
+							teleportService:Teleport(game.PlaceId)
+						end
+					end
+				end))
+			end
+		end,
+		Tooltip = 'Force rejoins the same server if you get disconnected / kicked'
 	})
 	
 end)
