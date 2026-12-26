@@ -48,6 +48,7 @@ local guiService = cloneref(game:GetService('GuiService'))
 local groupService = cloneref(game:GetService('GroupService'))
 local textChatService = cloneref(game:GetService('TextChatService'))
 local contextService = cloneref(game:GetService('ContextActionService'))
+local collectionService = cloneref(game:GetService('CollectionService'))
 local assetService = cloneref(game:GetService('AssetService'))
 local coreGui = cloneref(game:GetService('CoreGui'))
 local stats = cloneref(game:GetService('Stats'))
@@ -4224,7 +4225,7 @@ run(function()
 	
 			Threads[entity] = task.spawn(function()
 				if entity.Player and entity.SpawnTime > os.clock() then
-					task.wait(0.5)
+					entity.Player.CharacterAppearanceLoaded:Wait()
 				end
 	
 				entity.Character.Archivable = true
@@ -5112,6 +5113,7 @@ run(function()
 				chair.Color = Color3.fromRGB(21, 21, 21)
 				chair.Size = Vector3.new(2.16, 3.6, 2.3) / Vector3.new(12.37, 20.636, 13.071)
 				chair.CanCollide = false
+				chair.CanQuery = false
 				chair.Massless = true
 				chair.MeshId = 'rbxassetid://12972961089'
 				chair.Material = Enum.Material.SmoothPlastic
@@ -5145,6 +5147,7 @@ run(function()
 				chairarms.CFrame = chair.CFrame * CFrame.new(-0.169, -1.129, -0.013)
 				chairarms.MeshId = 'rbxassetid://12972673898'
 				chairarms.CanCollide = false
+				chairarms.CanQuery = false
 				chairarms.Parent = chair
 				local chairarmsweld = Instance.new('WeldConstraint')
 				chairarmsweld.Part0 = chairarms
@@ -5157,6 +5160,7 @@ run(function()
 				chairlegs.CFrame = chair.CFrame * CFrame.new(0.047, -2.324, 0)
 				chairlegs.MeshId = 'rbxassetid://13003181606'
 				chairlegs.CanCollide = false
+				chairlegs.CanQuery = false
 				chairlegs.Parent = chair
 				local chairfan = Instance.new('MeshPart')
 				chairfan.Color = chair.Color
@@ -5165,6 +5169,7 @@ run(function()
 				chairfan.CFrame = chair.CFrame * CFrame.new(0, -1.873, 0)
 				chairfan.MeshId = 'rbxassetid://13004977292'
 				chairfan.CanCollide = false
+				chairfan.CanQuery = false
 				chairfan.Parent = chair
 				local trails = {}
 	
@@ -6201,14 +6206,15 @@ end)
 run(function()
 	local Search
 	local List
+	local TagList
 	local Color
 	local FillTransparency
 	local Reference = {}
 	local Folder = Instance.new('Folder')
 	Folder.Parent = vape.holder
 	
-	local function Add(obj)
-		if not table.find(List.ListEnabled, obj.Name) then return end
+	local function Add(obj, tag)
+		if not (tag or table.find(List.ListEnabled, obj.Name)) then return end
 		if obj:IsA('BasePart') or obj:IsA('Model') then
 			local size = obj:IsA('Model') and obj:GetExtentsSize() or obj.Size
 			local box = Instance.new('BoxHandleAdornment')
@@ -6238,6 +6244,25 @@ run(function()
 				for _, obj in workspace:QueryDescendants('BasePart, Model') do
 					Add(obj)
 				end
+	
+				if #TagList.ListEnabled > 0 then
+					for _, tag in TagList.ListEnabled do
+						Search:Clean(collectionService:GetInstanceAddedSignal(tag):Connect(function(obj)
+							Add(obj, true)
+						end))
+	
+						Search:Clean(collectionService:GetInstanceRemovedSignal(tag):Connect(function(obj)
+							if Reference[obj] then
+								Reference[obj]:Destroy()
+								Reference[obj] = nil
+							end
+						end))
+	
+						for _, obj in collectionService:GetTagged(tag) do
+							Add(obj, true)
+						end
+					end
+				end
 			else
 				Folder:ClearAllChildren()
 				table.clear(Reference)
@@ -6247,6 +6272,15 @@ run(function()
 	})
 	List = Search:CreateTextList({
 		Name = 'Parts',
+		Function = function()
+			if Search.Enabled then
+				Search:Toggle()
+				Search:Toggle()
+			end
+		end
+	})
+	TagList = Search:CreateTextList({
+		Name = 'Tags',
 		Function = function()
 			if Search.Enabled then
 				Search:Toggle()
@@ -7675,6 +7709,16 @@ run(function()
 		Name = 'Sort',
 		List = {'Descending', 'Ascending', 'Best Ping'},
 		Tooltip = 'Descending - Prefers full servers\nAscending - Prefers empty servers\nBest Ping - Prefers the lowest ping server'
+	})
+	AutoRejoin:CreateButton({
+		Name = 'Rejoin Previous Server',
+		Function = function()
+			notif('AutoRejoin', shared.vapeserverhopprevious and 'Rejoining previous server...' or 'Cannot find previous server', 5)
+	
+			if shared.vapeserverhopprevious then
+				teleportService:TeleportToPlaceInstance(game.PlaceId, shared.vapeserverhopprevious)
+			end
+		end
 	})
 	
 end)
@@ -9299,6 +9343,7 @@ end)
 run(function()
 	local Xray
 	local List
+	local NoHum
 	local modified = setmetatable({}, {
 		__mode = 'k'
 	})
@@ -9317,6 +9362,10 @@ run(function()
 	
 	local function modifyPart(part)
 		if modified[part] then return end
+	
+		if NoHum.Enabled and (part.Parent:IsA('Model') and part.Parent:FindFirstChildWhichIsA('Humanoid') or part:FindFirstAncestorWhichIsA('Model'):FindFirstChildWhichIsA('Humanoid')) then
+			return
+		end
 	
 		originals[part] = part.LocalTransparencyModifier
 		modified[part] = true
@@ -9382,6 +9431,16 @@ run(function()
 				Xray:Toggle()
 			end
 		end
+	})
+	NoHum = Xray:CreateToggle({
+		Name = 'No Humanoid',
+		Function = function()
+			if Xray.Enabled then
+				Xray:Toggle()
+				Xray:Toggle()
+			end
+		end,
+		Tooltip = 'Ensure that humanoids are unaffected by Xray'
 	})
 	
 end)

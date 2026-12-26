@@ -29,6 +29,10 @@ local function getTool()
 	return lplr.Character and lplr.Character:FindFirstChildWhichIsA('Tool')
 end
 
+local function notif(...)
+	return vape:CreateNotification(...)
+end
+
 run(function()
 	mm = {
 		WeaponService = require(replicatedStorage.ClientServices.WeaponService)
@@ -42,7 +46,7 @@ run(function()
 	local IgnoredScripts
 	local Range
 	local HitChance
-	local HeadshotChance
+	local PredictionTime
 	local AutoFire
 	local CircleColor
 	local CircleTransparency
@@ -66,7 +70,7 @@ run(function()
 			return
 		end
 	
-		local targetPart = (rand.NextNumber(rand, 0, 100) < (AutoFire.Enabled and 100 or HeadshotChance.Value)) and 'Head' or 'RootPart'
+		local targetPart = 'RootPart'
 		local entity = entitylib['Entity'..Mode.Value]({
 			Range = Range.Value,
 			Wallcheck = Target.Walls.Enabled and (obj or true) or nil,
@@ -83,6 +87,44 @@ run(function()
 		return entity, entity and entity[targetPart], origin
 	end
 	
+	local function predictTime(targetPos, velo, playerGravity, playerHeight, params, estTime)
+		local p = velo.X
+		local q = velo.Y
+		local r = velo.Z
+		local origq = q
+		local playerY = targetPos.Y
+	
+		for i = 1, 2 do
+			if q > 0 then
+				local fallTime = q / playerGravity
+	
+				if estTime > fallTime then
+					estTime -= fallTime
+					playerY += (q * q) / (playerGravity * 2)
+					q = 0
+				else
+					playerY += (q - (.5 * playerGravity) * estTime) * estTime
+					q = 0
+					break
+				end
+			else
+				q -= (.5 * playerGravity) * estTime
+				local ray = workspace.Raycast(workspace, Vector3.new(targetPos.X, playerY, targetPos.Z), Vector3.new(p, (q * estTime) - playerHeight, r), params)
+				if ray then
+					playerY = ray.Position.Y + playerHeight
+					q = 0
+				else
+					playerY += q * estTime
+					q = 0
+				end
+	
+				break
+			end
+		end
+	
+		return Vector3.new(targetPos.X, playerY, targetPos.Z) + Vector3.new(p, 0, r) * estTime
+	end
+	
 	local function Hook(...)
 		if debug.info(4, 's'):find('Gun') then
 			local origin = nil
@@ -96,7 +138,7 @@ run(function()
 				ProjectileRaycast.CollisionGroup = targetPart.CollisionGroup
 				ProjectileRaycast.FilterDescendantsInstances = {entity.Character, gameCamera}
 				local oldray = ...
-				local newray = Ray.new(oldray.Origin, CFrame.lookAt(oldray.Origin, targetPart.Position + targetPart.Velocity * 0.1).LookVector * oldray.Direction.Magnitude)
+				local newray = Ray.new(oldray.Origin, CFrame.lookAt(oldray.Origin, predictTime(targetPart.Position, targetPart.AssemblyLinearVelocity, workspace.Gravity, entity.HipHeight, ProjectileRaycast, PredictionTime.Value)).LookVector * oldray.Direction.Magnitude)
 	
 				debug.setstack(2, 2, newray)
 				return old(newray)
@@ -139,7 +181,7 @@ run(function()
 					local entity = entitylib['Entity'..Mode.Value]({
 						Range = Range.Value,
 						Wallcheck = Target.Walls.Enabled or nil,
-						Part = 'Head',
+						Part = 'RootPart',
 						Origin = origin,
 						Players = Target.Players.Enabled,
 						NPCs = Target.NPCs.Enabled
@@ -196,12 +238,15 @@ run(function()
 		Default = 100,
 		Suffix = '%'
 	})
-	HeadshotChance = SilentAim:CreateSlider({
-		Name = 'Headshot Chance',
+	PredictionTime = SilentAim:CreateSlider({
+		Name = 'Prediction Time',
 		Min = 0,
-		Max = 100,
-		Default = 65,
-		Suffix = '%'
+		Max = 1,
+		Default = 0.15,
+		Decimal = 100,
+		Suffix = function(val)
+			return val == 1 and 'second' or 'seconds'
+		end
 	})
 	AutoFire = SilentAim:CreateToggle({
 		Name = 'AutoFire'
@@ -307,6 +352,99 @@ run(function()
 	Targets = TriggerBot:CreateTargets({
 		Players = true,
 		NPCs = true
+	})
+end)
+
+run(function()
+	local AutoPickup
+	local thread
+	
+	local function Pickup(drop)
+		if thread then
+			task.cancel(thread)
+		end
+	
+		thread = task.spawn(function()
+			repeat
+				firetouchinterest(entitylib.character.RootPart, drop, 1)
+				firetouchinterest(entitylib.character.RootPart, drop, 0)
+				task.wait()
+			until not drop:IsDescendantOf(workspace)
+	
+			thread = nil
+		end)
+	end
+	
+	AutoPickup = vape.Categories.Blatant:CreateModule({
+		Name = 'AutoPickup',
+		Function = function(callback)
+			if callback then
+				AutoPickup:Clean(collectionService:GetInstanceAddedSignal('GunDrop'):Connect(Pickup))
+				for _, drop in collectionService:GetTagged('GunDrop') do
+					task.spawn(Pickup, drop)
+				end
+			else
+				if thread then
+					task.cancel(thread)
+					thread = nil
+				end
+			end
+		end,
+		Tooltip = 'Automatically pickup dropped guns.'
+	})
+end)
+
+run(function()
+	local AutoVote
+	local Maps
+	local Default
+	
+	AutoVote = vape.Categories.Blatant:CreateModule({
+		Name = 'AutoVote',
+		Function = function(callback)
+			if callback then
+				local votename
+				repeat
+					local pads = workspace.Lobby.VotePads
+					if entitylib.isAlive and entitylib.character.Humanoid.Health > 0 then
+						if pads.VotePad2.VoteInfoGui.Enabled then
+							local target = pads['VotePad'..Default.Value]
+							for _, pad in pads:GetChildren() do
+								if table.find(Maps.ListEnabled, pad.VoteInfoGui.Container.MapName.Text) then
+									target = pad
+									break
+								end
+							end
+	
+							if votename ~= target.VoteInfoGui.Container.MapName.Text then
+								votename = target.VoteInfoGui.Container.MapName.Text
+								notif('AutoVote', 'Voting for '..votename..'...', 20)
+							end
+	
+							if (os.clock() - entitylib.character.SpawnTime) < 0.5 then
+								entitylib.character.RootPart.CFrame = CFrame.new(target.Pad.Position) + Vector3.new(0, entitylib.character.HipHeight, 0)
+								task.wait(0.15)
+							end
+	
+							entitylib.character.Humanoid:ChangeState(Enum.HumanoidStateType.Dead)
+						else
+							votename = nil
+						end
+					end
+	
+					task.wait(0.016)
+				until not AutoVote.Enabled
+			end
+		end,
+		Tooltip = 'Automatically spam votes on certain maps'
+	})
+	Maps = AutoVote:CreateTextList({
+		Name = 'Maps'
+	})
+	Default = AutoVote:CreateDropdown({
+		Name = 'Default Pad',
+		List = {'1', '2', '3'},
+		Default = '2'
 	})
 end)
 

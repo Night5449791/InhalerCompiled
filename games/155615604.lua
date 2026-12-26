@@ -44,6 +44,7 @@ local aimTimer, shootTimer, aimVec = os.clock(), os.clock()
 local arrestCooldown = os.clock()
 local tempTargets = {}
 local gamepasses = {}
+local vtool
 local flatMask = Vector3.new(1, 0, 1)
 
 local function checkPoint(pos, params)
@@ -2795,6 +2796,29 @@ run(function()
 		end
 	})
 	
+end)
+
+run(function()
+	local AntiKick
+	
+	AntiKick = vape.Categories.Utility:CreateModule({
+		Name = 'AntiKick',
+		Function = function(callback)
+			if callback then
+				if not setsimulationradius then
+					AntiKick:Toggle()
+					notif('AntiKick', 'missing setsimulationradius', 10, 'warning')
+					return
+				end
+	
+				repeat
+					setsimulationradius(0)
+					task.wait()
+				until not AntiKick.Enabled
+			end
+		end,
+		Tooltip = 'Prevent people from kicking you using the animation method.'
+	})
 end)
 
 run(function()
